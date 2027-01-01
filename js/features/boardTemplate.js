@@ -13,12 +13,13 @@
 // Layouts:
 //   renderRoleBoard(cfg)  — roles at LEFT, dates on TOP   (AV, Cleaning, Attendants)
 //   renderDateBoard(cfg)  — dates at LEFT, roles on TOP   (Weekend, FSM)
-//   renderBoardCard(cfg)  — one date's card for the WhatsApp reminder
+//   renderCards(cfg)      — a card per date, like the midweek sheet; also the one-date
+//                           card for the WhatsApp reminder
 //
 // theme: a THEMES key or a full theme object. Unlike the CLM sheet (a
 // quirks-mode replica of the reference), boards are standard documents.
 // ============================================================================
-import { esc, imgSrc } from "./sheetKit.js";
+import { esc, imgSrc, DAY_TINTS } from "./sheetKit.js";
 import { GLYPHS } from "./glyphs.js";
 
 // ---- theme presets (Settings shows these names; every colour overridable) --
@@ -107,14 +108,6 @@ tr.r:last-child td{border-bottom:none}
 .dense .ch{padding:9px 2px}
 .dense .ch .dt{font-size:13px;white-space:nowrap}
 .dense .rl{font-size:13px;padding-left:10px;padding-right:6px}
-.card .band{gap:11px;padding-bottom:10px}
-.card .tile{width:38px;height:38px}
-.card .bt{font-size:17px}
-.card .bt small{display:block;font-size:13px;font-weight:600;color:${T.muted}}
-.card .ch{font-size:16px;padding:9px 12px}
-.card .rl{font-size:13.5px}
-.card .cell{font-size:14.5px;text-align:left}
-.card .cell.info{text-align:center}
 /* compact: portrait boards with many columns (e.g. weekend) — smaller cells,
    tighter padding, wrapping headers so nothing overflows on the narrow page */
 .board.compact table{--cfs:11.5px;--cpx:4px}
@@ -160,7 +153,7 @@ const footHtml = (notes, guideline, labels = {}) => {
   return h;
 };
 
-const cellHtml = (c) => c && typeof c === "object"
+const cellHtml = (c) => Array.isArray(c) ? c.filter(Boolean).map(esc).join("<br>") : c && typeof c === "object"
   ? `${c.no != null ? `<span class="no">${esc(c.no)}</span>` : ""}${esc(c.text)}${c.hint ? `<span class="hint">${esc(c.hint)}</span>` : ""}`
   : esc(c);
 
@@ -218,28 +211,88 @@ export function renderDateBoard(cfg) {
   const body = (cfg.rows || []).map((r, ri) =>
     `<tr class="r${ri % 2 ? " alt" : ""}${ri && !sameMonth(cfg.rows[ri - 1].date, r.date) ? " month" : ""}"><td class="lab"><div class="dl">${showWd ? `<span class="wd">${esc(r.date.weekday ?? weekdayOf(r.date.iso, cfg.lang))}</span>` : ""}${esc(r.date.label)}</div></td>` +
     (r.span != null ? `<td class="cell info" colspan="${columns.length}">${esc(r.span)}</td>` : columns.map((c) => `<td class="cell"${c.align ? ` style="text-align:${c.align}"` : ""}>${cellHtml((r.cells || {})[c.key])}</td>`).join("")) + `</tr>`).join("");
-  const cfs = cfg.compact ? "" : `;--cfs:${columns.length > 4 ? 13 : 15}px`;
+  const cfs = cfg.compact ? "" : `;--cfs:${columns.length > 4 || orient === "portrait" ? 13 : 15}px`;
   const table = `<table style="--accent:${accent}${cfs};--cpy:${rowPad((cfg.rows || []).length)}px">${colgroup}<thead>${head}</thead><tbody>${body}</tbody></table>`;
   return doc(baseCss(T, width, orient),
     `<div class="board${cfg.compact ? " compact" : ""}" style="--accent:${accent}">${bandHtml(cfg)}${table}${footHtml(cfg.notes, cfg.guideline, cfg.labels)}</div>`);
 }
 
-// ---- weekly card (WhatsApp reminder) ----------------------------------------
-// cfg = { title, icon, accent, theme, kind?, date: {label, iso?}, width?,
-//         fields: [{ icon?, label, value: string|string[] }], notes?, guideline? }
-export function renderBoardCard(cfg) {
-  const T = resolveTheme(cfg.theme);
-  const accent = cfg.accent || T.accents[cfg.kind] || T.frame;
-  const width = cfg.width || 420;
-  const rows = (cfg.fields || []).map((f, i) => {
-    const v = Array.isArray(f.value) ? f.value.map(esc).join("<br>") : esc(f.value);
-    if (f.wide) return `<tr class="r"><td class="cell info" colspan="2">${v}</td></tr>`;
-    return `<tr class="r"><td class="lab" style="width:40%"><div class="rl">${esc(f.label)}</div></td><td class="cell">${v}</td></tr>`;
-  }).join("");
-  const dateLine = `<tr><th colspan="2" class="ch">${esc((cfg.date || {}).label)}</th></tr>`;
-  const meta = bandMeta(cfg);
-  const band = `<div class="band">${tileHtml(cfg, 25)}<span class="bt">${esc(cfg.title)}${meta ? `<small>${esc(meta)}</small>` : ""}</span></div>`;
-  const table = `<table style="--accent:${accent};--cpx:12px;--cpy:11px"><colgroup><col style="width:40%"><col></colgroup>${dateLine}${rows}</table>`;
-  return doc(baseCss(T, width, "portrait"),
-    `<div class="board card" style="--accent:${accent}">${band}${table}${footHtml(cfg.notes, cfg.guideline, cfg.labels)}</div>`);
+// ---- layout 3: a card for every date, like the midweek sheet -------------------
+// cfg = { kind, theme, lang, title, month?, landscape, one?, tints?, notes?, guideline?,
+//         rows:  [{ label } | { band, glyph } | { wide: true }],      // the same in every card
+//         cards: [{ date: {label, iso}, info?, cells: [string | [string…] | {text,hint,no}] }] }
+// Every line of cards is one table, so their rows stay level whatever wraps.
+// `one` is a single date to send: a narrow card.
+export function cardColumns(n, landscape, rows = 9) {
+  if (landscape && rows <= 4 && (n === 4 || n === 5)) return n - 2;      // short cards: two lines of bigger ones
+  if (landscape) return n <= 3 ? 3 : n <= 5 ? n : n === 6 ? 3 : n <= 8 ? 4 : n <= 10 ? 5 : n <= 12 ? 4 : n <= 15 ? 5 : 6;
+  return n <= 6 ? 2 : n <= 15 ? 3 : 4;
+}
+const CARD_CSS = (T) => `
+.hd{padding:4px 0 2px;text-align:center;font-size:18px;font-weight:700;line-height:1.5;color:${T.text}}
+.hd span{display:block}
+table.cards{margin-top:16px;border:0;border-collapse:separate;border-spacing:0;break-inside:avoid;--edge:#999;--soft:#ccc}
+.cards td{vertical-align:middle;padding:0}
+.cards .ic{background:var(--sec);border:1.5px solid var(--sec);color:#fff;text-align:center;line-height:0}
+.cards .dt{padding:8px 6px;text-align:center;background:var(--day);border:1.5px solid var(--edge);border-left:0}
+.cards .dt .dl{padding:0;font-size:16px}
+.cards .gap{height:8px;border-bottom:1.5px solid var(--edge)}
+.cards .lb{background:var(--day);border:solid var(--edge);border-width:0 1.5px;border-bottom:1px solid var(--soft)}
+.cards .rl{padding:var(--cpy) 7px var(--cpy) 5px;text-align:right;font-size:13.5px;font-weight:400}
+.cards .cell{padding:var(--cpy) 8px;background:#fff;border-right:1.5px solid var(--edge);border-bottom:1px solid var(--soft);font-size:15px;font-weight:400;text-align:left}
+.cards .cell i{display:block;font-style:normal}
+.cards .cell i+i{margin-top:3px}
+.cards .bd{padding:5px 6px;border:1.5px solid var(--sec);color:var(--sec);font-size:14px;font-weight:700;text-align:center}
+.cards .cell.wide{border-left:1.5px solid var(--edge);font-weight:600;text-align:center}
+.cards .cell.info{text-align:center;font-weight:600;border:1.5px solid var(--edge);border-top:0;background:var(--day);font-size:17px;color:${T.text}}
+.cards tr.end>.lb,.cards tr.end>.cell{border-bottom:1.5px solid var(--edge)}
+.cards .sp{border:0;background:none}
+.slim .rl{font-size:12.5px;padding-right:5px}
+.slim .cell{font-size:14px;padding-left:6px;padding-right:4px}
+.slim .dt .dl{font-size:15px}
+.board+.board{break-before:page}
+.card .hd{font-size:16px}
+.card .cards{margin-top:9px}
+`;
+const glyphSvg = (kind, size) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="currentColor" fill-rule="evenodd"><path d="${GLYPHS[kind]}"/></svg>`;
+// cfg.pages = [{ month, cards }] instead of `cards` prints a page for each.
+export function renderCards(cfg) {
+  const pages = (cfg.pages || [cfg]).map((p) => cardPage({ ...cfg, ...p })), landscape = !!cfg.landscape && !cfg.one;
+  const T = resolveTheme(cfg.theme), width = cfg.one ? 420 : PRINTABLE[landscape ? "landscape" : "portrait"];
+  return doc(baseCss(T, width, landscape ? "landscape" : "portrait") + CARD_CSS(T), pages.join(""));
+}
+function cardPage(cfg) {
+  const T = resolveTheme(cfg.theme), accent = T.accents[cfg.kind] || T.frame, tints = cfg.tints?.length ? cfg.tints : DAY_TINTS;
+  const cards = cfg.cards || [], rows = cfg.rows || [], landscape = !!cfg.landscape && !cfg.one;
+  const cols = cfg.one ? 1 : cardColumns(cards.length, landscape, rows.length), lines = [];
+  for (let i = 0; i < cards.length; i += cols) lines.push(cards.slice(i, i + cols));
+  const width = cfg.one ? 420 : PRINTABLE[landscape ? "landscape" : "portrait"];
+  // A few cards get taller rows, so the page looks filled; many stay tight.
+  const free = (landscape ? 740 : 1060) - 70 - lines.length * (80 + rows.length * 23);
+  const pad = cfg.one ? 9 : Math.round(Math.min(16, Math.max(4, (free * 0.55) / (lines.length * rows.length * 2 || 1))));
+  const showWd = cfg.one || mixedDays(cards.map((c) => c.date.iso));
+  // fixed columns: icon, label, name, and a gap between cards
+  // (as shares of the width: the page may be laid out narrower and printed larger)
+  const long = Math.max(0, ...rows.flatMap((r) => String(r.label || "").split(/\s+/)).map((w) => w.length)) > 10;
+  const slim = landscape && cols > 4, GAP = slim ? 13 : 18, cw = (width - GAP * (cols - 1)) / cols, ic = slim ? 32 : 36, lab = cw * (slim && !long ? 0.37 : 0.43) - ic;
+  const col = (px) => `<col style="width:${((px / width) * 100).toFixed(3)}%">`;
+  const colgroup = `<colgroup>${Array.from({ length: cols }, (_, i) => (i ? col(GAP) : "") + col(ic) + col(lab) + col(cw - ic - lab)).join("")}</colgroup>`;
+  const sec = (g) => (g === cfg.kind ? accent : T.accents[g] || accent);
+  const value = (v) => (Array.isArray(v) ? v.filter(Boolean).map((x) => `<i>${esc(x)}</i>`).join("") : cellHtml(v));
+
+  const table = (line, li) => {
+    // one printed row: each card's cells, with the gaps between and blanks after the last
+    const tr = (cell, cls = "") => `<tr${cls ? ` class="${cls}"` : ""}>${Array.from({ length: cols }, (_, i) => (i ? `<td class="sp"></td>` : "") + (line[i] ? cell(line[i], `--day:${tints[(li * cols + i) % tints.length]}`) : `<td class="sp" colspan="3"></td>`)).join("")}</tr>`;
+    return `<table class="cards" style="--accent:${accent};--cpy:${pad}px">${colgroup}<tbody>` +
+      tr((c, day) => `<td class="ic" style="--sec:${accent}">${glyphSvg(cfg.kind, 24)}</td><td class="dt" colspan="2" style="${day}"><div class="dl">${showWd ? `<span class="wd">${esc(weekdayOf(c.date.iso, cfg.lang))}</span>` : ""}${esc(c.date.label)}</div></td>`) +
+      tr(() => `<td class="gap" colspan="3"></td>`) +
+      rows.map((r, ri) => tr((c, day) => {
+        if (c.info != null) return ri ? "" : `<td class="cell info" colspan="3" rowspan="${rows.length}" style="${day}">${esc(c.info)}</td>`;
+        if (r.band) return `<td class="ic" style="--sec:${sec(r.glyph)}">${glyphSvg(r.glyph, 19)}</td><td class="bd" colspan="2" style="--sec:${sec(r.glyph)}">${esc(r.band)}</td>`;
+        if (r.wide) return `<td class="cell wide" colspan="3">${cellHtml(c.cells[ri])}</td>`;
+        return `<td class="lb" colspan="2" style="${day}"><div class="rl">${esc(r.label)}</div></td><td class="cell">${value(c.cells[ri])}</td>`;
+      }, ri === rows.length - 1 ? "end" : "")).join("") + `</tbody></table>`;
+  };
+  return (
+    `<div class="board${cfg.one ? " card" : slim ? " slim" : ""}" style="--accent:${accent}"><div class="hd"><span>${esc(cfg.title)}</span>${cfg.month ? `<span>${esc(cfg.month)}</span>` : ""}</div>${lines.map(table).join("")}${footHtml(cfg.notes, cfg.guideline, cfg.labels)}</div>`);
 }

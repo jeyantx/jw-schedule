@@ -9,14 +9,17 @@
 //   cleaningFormat: "parts",       // group | group-incharge | parts | parts-incharge
 //   cleaningPartA / cleaningPartB, // custom part labels (Tamil/any text)
 //   attendantFormat: "2" | "3",    // hall+entrance (+ video conferencing)
-//   tints: [..4 colours],          // CLM sheet day tints
+//   avParts: [{ key, n, ta?, en?, off? }],   // the audio / video parts (see avParts)
+//   print: { av: { page: "portrait" | "landscape", look: "cards" | "table" }, … },
+//   tints: [..4 colours],          // day tints of the sheets
 //   guidelines: { av, cleaning, fsm, attendant, weekend },  // shown under boards
 // }
 // ============================================================================
 import { store } from "../store.js";
-import { getContentLang, word, customWord } from "../i18n.js";
-import { fmtDate } from "../state.js";
-import { renderRoleBoard, renderDateBoard, renderBoardCard, resolveTheme } from "./boardTemplate.js";
+import { getContentLang, word, customWord, setPartNames } from "../i18n.js";
+import { WORDS } from "../words.js";
+import { fmtDate, monthName } from "../state.js";
+import { renderRoleBoard, renderDateBoard, renderCards, resolveTheme } from "./boardTemplate.js";
 
 // Boards are SCHEDULE CONTENT, so they follow the content language (Tamil in
 // "mixed" mode even though the app chrome is English) — each builder resolves
@@ -91,18 +94,39 @@ const dateObj = (iso, lng = getContentLang()) => ({ label: shortDate(iso, lng), 
 const fullDate = (iso, lng = getContentLang()) => ({ label: fmtDate(iso, lng), iso });
 const guideline = (prefs, kind) => ((prefs.guidelines || {})[kind] || "").trim() || undefined;
 
+// ---- audio / video parts ------------------------------------------------------
+// The congregation's own list: meta.sheet.avParts = [{ key, n, ta?, en?, off? }], n
+// brothers each. The first brother is saved under the part's key, the next ones
+// under key_2, key_3… so changing the number never loses anyone.
+export const AV_MAX = 6;
+const AV_USUAL = ["mixer", "media", "micLeft", "micRight"].map((key) => ({ key, n: 1 }));
+export const avSlot = (key, i) => (i ? `${key}_${i + 1}` : key);
+export function avParts(prefs = sheetPrefs(), { all = false } = {}) {
+  const own = (prefs.avParts || []).filter((p) => p && p.key);
+  const list = (own.some((p) => !p.off) ? own : AV_USUAL).map((p) => ({ ...p, n: Math.min(AV_MAX, Math.max(1, Number(p.n) || 1)) }));
+  return all ? list : list.filter((p) => !p.off);
+}
+// `exact` gives only what there is in that language, for the form.
+export const avPartName = (p, lang = getContentLang(), exact = false) => p[lang] || (WORDS[`av.${p.key}`] ? word(`av.${p.key}`, lang) : exact ? "" : p.ta || p.en || "");
+setPartNames((key, lang) => avPartName(avParts(undefined, { all: true }).find((p) => p.key === key) || { key }, lang));
+
+// Fields of one part together (most have just one).
+export const fieldParts = (fields) => fields.reduce((out, f) => {
+  const last = out[out.length - 1];
+  if (f.part && last && last.part === f.part) last.fields.push(f); else out.push({ part: f.part, label: f.head || f.label, icon: f.icon, fields: [f] });
+  return out;
+}, []);
+
 // ---- per-kind field definitions (drive BOTH the view editors and the boards) --
 // Labels default to the content language (so tables/boards render Tamil in mixed
 // mode). The editor modal passes the UI language so its field labels stay chrome.
 export function kindFields(kind, prefs = sheetPrefs(), fieldLang = getContentLang()) {
   const W = (id) => word(`${kind}.${id}`, fieldLang);
   switch (kind) {
-    case "av": return [
-      { key: "mixer", icon: "mixer", label: W("mixer"), type: "person", role: "av.mixer" },
-      { key: "media", icon: "media", label: W("media"), type: "person", role: "av.media" },
-      { key: "micLeft", icon: "mic", label: W("micLeft"), type: "person", role: "av.mic" },
-      { key: "micRight", icon: "mic", label: W("micRight"), type: "person", role: "av.mic" },
-    ];
+    case "av": return avParts(prefs).flatMap((p) => {
+      const head = avPartName(p, fieldLang);
+      return Array.from({ length: p.n }, (_, i) => ({ key: avSlot(p.key, i), part: p.key, head, label: p.n > 1 ? `${head} ${i + 1}` : head, type: "person", role: `av.${p.key}` }));
+    });
     case "cleaning": {
       const f = prefs.cleaningFormat;
       const partA = customWord("cleaning.partA", fieldLang) || prefs.cleaningPartA || W("partA");
@@ -157,42 +181,95 @@ const fieldValue = (kind, rec, f, lng = getContentLang()) => {
   return rec[f.key] || "";
 };
 
-// ---- monthly boards ---------------------------------------------------------
-// AV / Cleaning / Attendants → roles left, dates top.
-export function roleBoardHtml(kind, records, { congName, month } = {}) {
-  const prefs = sheetPrefs();
-  const clang = contentLangFor(kind); // this schedule's content language
-  const meta = kindMeta(kind, clang);
-  const dateField = kind === "cleaning" ? "weekOf" : "date";
-  const recs = [...records].sort((a, b) => (a[dateField] || "").localeCompare(b[dateField] || ""));
-  const fields = kindFields(kind, prefs, clang).filter((f) => f.type !== "check");
-  return renderRoleBoard({
-    kind, theme: boardTheme(prefs), lang: clang,
-    title: meta.title, icon: meta.icon,
-    congName, month,
-    dates: recs.map((r) => dateObj(r[dateField], clang)),
-    rows: fields.map((f) => ({ icon: f.icon, label: f.label, cells: recs.map((r) => fieldValue(kind, r, f, clang)) })),
-    notes: prefs.notes?.[kind], guideline: guideline(prefs, kind),
+// ---- printed month ------------------------------------------------------------
+// Each schedule prints as cards (one per date, the midweek sheet's own look) or as
+// one table, on a standing or a lying page.
+export const printPrefs = (kind, prefs = sheetPrefs()) => ({ look: "cards", page: kind === "weekend" ? "landscape" : "portrait", ...((prefs.print || {})[kind] || {}) });
+
+export function scheduleHtml(kind, records, { congName, month, ...layout } = {}) {
+  const { look, page } = { ...printPrefs(kind), ...layout }, landscape = page !== "portrait";
+  if (look === "cards") return cardsHtml(kind, records, { congName, month, landscape });
+  if (kind === "weekend") return weekendBoardHtml(records, { congName, month, landscape });
+  if (kind === "fsm") return fsmBoardHtml(records, { congName, month, landscape });
+  return roleBoardHtml(kind, records, { congName, month, landscape });
+}
+
+// "{name}" and "{schedule}" in the wording; without a congregation name its joining
+// words go too.
+export const fillTitle = (line, { name, schedule = "" }) => (name ? line.replace(/\{name\}/g, name) : line.replace(/\{name\}(\s*சபையின்)?\s*[-–—]?\s*/g, "")).replace(/\{schedule\}/g, schedule).trim();
+
+const dateKey = (kind) => (kind === "cleaning" ? "weekOf" : "date");
+const sorted = (kind, records) => [...records].sort((a, b) => (a[dateKey(kind)] || "").localeCompare(b[dateKey(kind)] || ""));
+const partText = (kind, rec, part, lng) => part.fields.map((f) => fieldValue(kind, rec, f, lng));
+
+// The rows every card of a schedule has, and one record's values for them.
+function cardRows(kind, prefs, clang) {
+  const W = (id) => word(id, clang);
+  if (kind === "weekend") return [{ label: W("weekend.chairman") },
+    { band: W("weekend.talk"), glyph: "weekend" }, { wide: true }, { label: W("weekend.speaker") },
+    { band: W("weekend.watchtower"), glyph: "clm" }, { label: W("weekend.conductor") }, { label: W("weekend.reader") }];
+  return fieldParts(kindFields(kind, prefs, clang).filter((f) => f.type !== "check")).map((p) => ({ label: p.label, part: p }));
+}
+function cardCells(kind, rec, rows, clang) {
+  const nm = (id) => displayName(id, undefined, clang);
+  if (kind === "weekend") return [nm(rec.chairman), null, { no: rec.talk?.number ?? null, text: rec.talk?.theme || "" },
+    { text: nm(rec.talk?.speaker), hint: rec.talk?.speakerCong || "" }, null, nm(rec.wt?.conductor), nm(rec.wt?.reader)];
+  return rows.map(({ part }) => part.fields[0].key === "loc" ? { text: rec.loc || "", hint: rec.zoom ? "+ Zoom" : "" } : partText(kind, rec, part, clang));
+}
+function cardsHtml(kind, records, { congName, month, landscape, one = false }) {
+  const prefs = sheetPrefs(), clang = contentLangFor(kind), recs = sorted(kind, records).filter((r) => !isOff(r));
+  let rows = cardRows(kind, prefs, clang), cells = recs.map((r) => (isInfo(r) ? [] : cardCells(kind, r, rows, clang)));
+  if (one && isInfo(recs[0])) rows = [{ label: "" }];
+  else if (one) {
+    // a single date to send leaves out what isn't filled in, and a heading with nothing under it
+    const has = (v) => (Array.isArray(v) ? v.some(Boolean) : v && typeof v === "object" ? !!(v.text || v.hint) : !!v);
+    const filled = rows.map((r, i) => !r.band && has(cells[0][i]));
+    const keep = rows.map((r, i) => (r.band ? filled.slice(i + 1, rows.findIndex((x, k) => k > i && x.band) + 1 || undefined).some(Boolean) : filled[i]));
+    rows = rows.filter((_, i) => keep[i]); cells = [cells[0].filter((_, i) => keep[i])];
+  }
+  // more than one month (weekend): a page for each, headed with its own month
+  const cards = recs.map((r, i) => ({ date: one ? fullDate(r[dateKey(kind)], clang) : dateObj(r[dateKey(kind)], clang), info: isInfo(r) ? r.info : null, cells: cells[i] }));
+  const months = [...new Set(cards.map((c) => c.date.iso.slice(0, 7)))];
+  const pages = months.length > 1 ? months.map((m) => ({ month: monthName(new Date(`${m}-01T00:00:00`), clang), cards: cards.filter((c) => c.date.iso.startsWith(m)) })) : undefined;
+  return renderCards({
+    kind, theme: boardTheme(prefs), lang: clang, landscape, one, tints: prefs.tints,
+    title: fillTitle(word("print.title", clang), { name: congName, schedule: kindMeta(kind, clang).title }), month, rows, cards, pages,
+    notes: prefs.notes?.[kind], guideline: one ? undefined : guideline(prefs, kind),
   });
 }
 
-// FSM → dates left, role columns top.
-export function fsmBoardHtml(records, { congName, month } = {}) {
+// As one table. A/V, cleaning, attendants: lying → roles left, dates on top;
+// standing → dates left, roles on top.
+export function roleBoardHtml(kind, records, { congName, month, landscape = true } = {}) {
+  const prefs = sheetPrefs();
+  const clang = contentLangFor(kind); // this schedule's content language
+  const meta = kindMeta(kind, clang), field = dateKey(kind), recs = sorted(kind, records);
+  const parts = fieldParts(kindFields(kind, prefs, clang).filter((f) => f.type !== "check"));
+  const base = { kind, theme: boardTheme(prefs), lang: clang, title: meta.title, icon: meta.icon, congName, month, notes: prefs.notes?.[kind], guideline: guideline(prefs, kind) };
+  if (!landscape) return renderDateBoard({ ...base, orientation: "portrait", dateWidth: 118, compact: parts.length > 5,
+    columns: parts.map((p, i) => ({ key: `p${i}`, label: p.label })),
+    rows: recs.map((r) => ({ date: dateObj(r[field], clang), cells: Object.fromEntries(parts.map((p, i) => [`p${i}`, partText(kind, r, p, clang)])) })) });
+  return renderRoleBoard({ ...base,
+    dates: recs.map((r) => dateObj(r[field], clang)),
+    rows: parts.map((p) => ({ icon: p.icon, label: p.label, cells: recs.map((r) => partText(kind, r, p, clang)) })) });
+}
+
+// Field service → dates left, role columns top.
+export function fsmBoardHtml(records, { congName, month, landscape = true } = {}) {
   const prefs = sheetPrefs();
   const clang = contentLangFor("fsm");
   const W = (id) => word(id, clang);
   const meta = kindMeta("fsm", clang);
-  const recs = [...records].sort((a, b) => (a.date || "").localeCompare(b.date || ""));
   return renderDateBoard({
-    kind: "fsm", theme: boardTheme(prefs), lang: clang,
-    title: meta.title, icon: meta.icon, congName, month, dateWidth: 112,
+    kind: "fsm", theme: boardTheme(prefs), lang: clang, orientation: landscape ? "landscape" : "portrait",
+    title: meta.title, icon: meta.icon, congName, month, dateWidth: landscape ? 112 : 118,
     columns: [
-      { key: "time", icon: "clock", label: W("fsm.time"), width: 140 },
+      { key: "time", icon: "clock", label: W("fsm.time"), width: landscape ? 140 : 106 },
       { key: "loc", icon: "pin", label: W("fsm.loc"), align: "left" },
       { key: "field", icon: "home", label: W("fsm.field"), align: "left" },
-      { key: "conductor", icon: "chair", label: W("fsm.conductor"), width: 180 },
+      { key: "conductor", icon: "chair", label: W("fsm.conductor"), width: landscape ? 180 : 140 },
     ],
-    rows: recs.map((r) => ({ date: dateObj(r.date, clang), cells: {
+    rows: sorted("fsm", records).map((r) => ({ date: dateObj(r.date, clang), cells: {
       time: r.time || "", loc: { text: r.loc || "", hint: r.zoom ? "+ Zoom" : "" },
       field: r.field || "", conductor: displayName(r.conductor, undefined, clang),
     } })),
@@ -214,14 +291,14 @@ export function weekendBoardHtml(records, { congName, month, notes, landscape = 
   const meta = kindMeta("weekend", clang);
   const recs = [...records].sort((a, b) => (a.date || "").localeCompare(b.date || ""));
   // a full quarter gives the talk titles more room so they take fewer lines
-  const personW = landscape ? (recs.length > 9 ? 138 : 154) : 114;
+  const personW = landscape ? (recs.length > 9 ? 138 : 154) : 108;
   return renderDateBoard({
     kind: "weekend", theme: boardTheme(prefs), lang: clang,
     title: meta.title, icon: meta.icon, congName, month,
     orientation: landscape ? "landscape" : "portrait", compact: !landscape,
     // 126px fits the widest Tamil short date ("செப்டம்பர் 28" = 102px at 14px)
     // after the 22px .dl indent, so date labels never wrap either
-    dateWidth: landscape ? (recs.length > 9 ? 118 : 126) : 72,
+    dateWidth: landscape ? (recs.length > 9 ? 118 : 126) : 98,
     columns: [
       { key: "chair", icon: "chair", label: W("weekend.chairman"), width: personW },
       { key: "talk", icon: "talk", label: W("weekend.talk"), align: "left" },
@@ -239,38 +316,8 @@ export function weekendBoardHtml(records, { congName, month, notes, landscape = 
   });
 }
 
-// ---- weekly cards (WhatsApp) --------------------------------------------------
-export function weeklyCardHtml(kind, rec) {
-  const prefs = sheetPrefs();
-  const clang = contentLangFor(kind);
-  const W = (id) => word(id, clang);
-  const meta = kindMeta(kind, clang);
-  const dateField = kind === "cleaning" ? "weekOf" : "date";
-  let fields;
-  if (kind === "weekend" && isInfo(rec)) {
-    fields = [{ value: rec.info, wide: true }];
-  } else if (kind === "weekend") {
-    fields = [
-      { icon: "chair", label: W("weekend.chairman"), value: displayName(rec.chairman, undefined, clang) },
-      { icon: "talk", label: W("weekend.talk"), value: `${rec.talk?.number ? rec.talk.number + ". " : ""}${rec.talk?.theme || ""}` },
-      { icon: "mic", label: W("weekend.speaker"), value: displayName(rec.talk?.speaker, undefined, clang) + (rec.talk?.speakerCong ? ` (${rec.talk.speakerCong})` : "") },
-      { icon: "book", label: W("weekend.watchtower"), value: displayName(rec.wt?.conductor, undefined, clang) },
-      { icon: "reader", label: W("weekend.reader"), value: displayName(rec.wt?.reader, undefined, clang) },
-    ];
-  } else if (kind === "fsm") {
-    fields = kindFields("fsm", prefs, clang).filter((f) => f.type !== "check")
-      .map((f) => ({ icon: f.icon, label: f.label, value: f.key === "loc" ? (rec.loc || "") + (rec.zoom ? " + Zoom" : "") : fieldValue(kind, rec, f, clang) }));
-  } else {
-    fields = kindFields(kind, prefs, clang).map((f) => ({ icon: f.icon, label: f.label, value: fieldValue(kind, rec, f, clang) }));
-  }
-  return renderBoardCard({
-    kind, theme: boardTheme(prefs), lang: clang,
-    title: meta.title, icon: meta.icon, congName: congLabel(clang),
-    date: fullDate(rec[dateField], clang),
-    fields: fields.filter((f) => f.value),
-    guideline: undefined,
-  });
-}
+// ---- one date, to send (WhatsApp) ----------------------------------------------
+export const weeklyCardHtml = (kind, rec) => cardsHtml(kind, [rec], { congName: congLabel(contentLangFor(kind)), landscape: false, one: true });
 
 // ---- weekend rows that are not an ordinary meeting ---------------------------
 // { id, date, info: "Regional convention…" } → a week that only carries a text

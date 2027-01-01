@@ -7,7 +7,9 @@ import { KINDS } from "../config.js";
 import { getLang, getStoredLang, setLang, t } from "../i18n.js";
 import { el, icon, toast, confirmDialog, seg } from "../ui.js";
 import { THEMES } from "../features/boardTemplate.js";
-import { sheetPrefs } from "../features/boards.js";
+import { sheetPrefs, printPrefs, avParts } from "../features/boards.js";
+import { LOOKS, PAGES } from "../features/pdf.js";
+import { editAvParts } from "./avParts.js";
 import { SCHEDULES, tile } from "../features/kinds.js";
 import { S, weekdayName, todayIso } from "../state.js";
 
@@ -71,13 +73,24 @@ export function renderSettings() {
     row(t("fsm"), select(String(prefs.fsmDay), days([1, 2, 3, 4, 5, 6, 0]), (v) => savePrefs({ fsmDay: Number(v) }), t("fsm"))));
 
   /* ---- schedule formats ---- */
+  const parts = avParts(prefs), brothers = parts.reduce((n, p) => n + p.n, 0);
   const formats = section(L("அட்டவணை வடிவம்", "Schedule layout"),
+    row(t("av"), el("button", { class: "btn", type: "button", disabled: off, onClick: editAvParts }, icon("pencil", 16), t("change")),
+      L(`${parts.length} வேலைகள், ${brothers} சகோதரர்கள்`, `${parts.length} ${parts.length === 1 ? "part" : "parts"}, ${brothers} ${brothers === 1 ? "brother" : "brothers"}`)),
     row(t("cleaning"), select(prefs.cleaningFormat, [
       ["group", L("ஒரு குழு", "One group")], ["group-incharge", L("ஒரு குழு, பொறுப்பாளர்", "One group and in-charge")],
       ["parts", L("இரண்டு வேலைகள்", "Two jobs")], ["parts-incharge", L("இரண்டு வேலைகள், பொறுப்பாளர்", "Two jobs and in-charge")]], (v) => savePrefs({ cleaningFormat: v }), t("cleaning"))),
     row(t("attendant"), select(prefs.attendantFormat, [["2", L("மண்டபம், நுழைவாயில்", "Hall and entrance")], ["3", L("மண்டபம், நுழைவாயில், வீடியோ", "Hall, entrance and video")]], (v) => savePrefs({ attendantFormat: v }), t("attendant"))),
     row(t("weekend"), select(String(prefs.weekendExportMonths), [["1", L("1 மாதம்", "1 month")], ["2", L("2 மாதங்கள்", "2 months")], ["3", L("3 மாதங்கள்", "3 months")]], (v) => savePrefs({ weekendExportMonths: Number(v) }), t("weekend")),
       L("ஒரே பட்டியலில் காட்டப்படும் மாதங்கள்", "Months shown in one list")));
+
+  /* ---- printed sheets ---- */
+  const setPrint = (kind, patch) => savePrefs({ print: { ...(prefs.print || {}), [kind]: { ...printPrefs(kind, prefs), ...patch } } });
+  const prints = section(L("அச்சிடும் வடிவம்", "Printed sheets"),
+    SCHEDULES.filter((k) => k !== "clm").map((k) => { const p = printPrefs(k, prefs); return row(t(k), el("div", { class: "two" },
+      select(p.look, LOOKS(ta).map(([v, x]) => [v, x]), (v) => setPrint(k, { look: v }), `${t(k)} — ${L("வடிவம்", "Form")}`),
+      select(p.page, PAGES(ta), (v) => setPrint(k, { page: v }), `${t(k)} — ${L("தாள்", "Page")}`))); }),
+    el("p", { class: "hint pad" }, L("அட்டைகள்: வார நடு அட்டவணை போல, ஒரு மாதத்திற்கு ஒரு பக்கம். பட்டியல்: எல்லாம் ஒரே பட்டியலில். ஏற்றுமதி செய்யும்போதும் மாற்றலாம்.", "Cards look like the midweek sheet, one page a month. A table puts everything in one list. You can also choose each time you export.")));
 
   /* ---- colours ---- */
   const NAMES = { "light-1": L("கிளாசிக்", "Classic"), "light-2": L("கடல்", "Ocean"), "light-3": L("தோட்டம்", "Garden"), "light-4": L("பெர்ரி", "Berry") };
@@ -99,7 +112,7 @@ export function renderSettings() {
     store.isOwner() ? row(L("கோப்பிலிருந்து மீட்டெடு", "Restore from a file"), el("span", {}, el("button", { class: "btn", type: "button", onClick: () => file.click() }, L("கோப்பைத் தேர்ந்தெடு", "Choose file")), file), L("இப்போதுள்ள அட்டவணைகளை மாற்றிவிடும்", "Replaces the schedules you have now")) : null);
 
   return el("div", { class: "view settings" }, off ? el("p", { class: "status" }, L("இவற்றை உரிமையாளரும் நிர்வாகிகளும் மட்டுமே மாற்ற முடியும். மொழியும் தோற்றமும் உங்கள் விருப்பம்.", "Only the owner and admins can change these. Language and appearance are yours to set.")) : null,
-    el("div", { class: "set-cols" }, el("div", {}, cong, wording, meetings, formats), el("div", {}, device, colours, langs, backup)));
+    el("div", { class: "set-cols" }, el("div", {}, cong, wording, meetings, formats, prints), el("div", {}, device, colours, langs, backup)));
 
   function doExport() {
     const data = {}; KINDS.forEach((k) => (data[k] = store.get(k)));

@@ -4,13 +4,12 @@ import assert from "node:assert/strict";
 
 // pdf.js imports ui/api/i18n, all import-safe under node (no top-level DOM).
 const { imageWrapHtml, imagePlan } = await import("../js/features/pdf.js");
-const { renderBoardCard } = await import("../js/features/boardTemplate.js");
+const { renderCards } = await import("../js/features/boardTemplate.js");
 
 // A real weekly-card document (has <!DOCTYPE html><html><head>…<body>…).
-const card = renderBoardCard({
-  kind: "weekend", theme: "light-1", title: "Weekend meeting", icon: "tower",
-  date: { label: "May 3, 2026" },
-  fields: [{ icon: "chair", label: "Chairman", value: "Br. Test" }],
+const card = renderCards({
+  kind: "weekend", theme: "light-1", title: "Weekend meeting", one: true, rows: [{ label: "Chairman" }],
+  cards: [{ date: { label: "May 3, 2026", iso: "2026-05-03" }, cells: ["Br. Test"] }],
 });
 
 test("imageWrapHtml: injects zoom + margin-reset style into a real template", () => {

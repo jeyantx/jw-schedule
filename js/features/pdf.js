@@ -6,7 +6,8 @@
 // PDF download falls back to the browser print dialog offline; images don't.
 // ============================================================================
 import { api } from "../api.js";
-import { el, icon, modal, toast } from "../ui.js";
+import { el, icon, modal, toast, seg, field } from "../ui.js";
+import { PRINTABLE } from "./boardTemplate.js";
 import { getLang, t } from "../i18n.js";
 import { fitForPrint } from "./printFit.js";
 
@@ -153,6 +154,9 @@ export async function exportImage(html, filename = "schedule", { width = 1120, c
   }
 }
 
+export const LOOKS = (ta) => [["cards", ta ? "அட்டைகள்" : "Cards", ta ? "வார நடு அட்டவணை போல" : "Like the midweek sheet"], ["table", ta ? "பட்டியல்" : "Table"]];
+export const PAGES = (ta) => [["portrait", ta ? "நெடுக்காக" : "Portrait"], ["landscape", ta ? "குறுக்காக" : "Landscape"]];
+
 /* ---- Download / Share menu --------------------------------------------- */
 // Opens a small modal with four full-width actions (Download / Share × PDF /
 // image). `getHtml` may be async (CLM builds its HTML with embedded icons) —
@@ -162,17 +166,18 @@ export async function exportImage(html, filename = "schedule", { width = 1120, c
 // number, or a fn(html)→number for the variable-width CLM sheet) drives the
 // tight-crop + 2× sharpening via imagePlan; without it, image width falls back
 // to orientation (landscape ≈ 1120px, portrait ≈ 800px).
-export function exportMenu({ getHtml, filename = "schedule", landscape = true, marginMm = 6, title, contentWidth } = {}) {
-  const ta = getLang() === "ta";
-  const width = landscape ? 1120 : 800;
+// `layout` ({ page, look }) adds the choice of page and form; getHtml then gets the
+// one that was chosen.
+export function exportMenu({ getHtml, filename = "schedule", landscape: lying = true, marginMm = 6, title, contentWidth, layout = null } = {}) {
+  const ta = getLang() === "ta", chosen = layout && { ...layout };
 
   const perform = async (kind) => {
-    const b = busy(t("preparing"));
+    const b = busy(t("preparing")), landscape = chosen ? chosen.page !== "portrait" : lying, width = landscape ? 1120 : 800;
     let html;
-    try { html = await getHtml(); }
+    try { html = await getHtml(chosen); }
     catch (e) { b.update(e.message || "Export failed", "danger"); return; }
     // Resolve the content width once (may parse the freshly built html for CLM).
-    const cw = typeof contentWidth === "function" ? contentWidth(html) : contentWidth;
+    const cw = chosen ? PRINTABLE[landscape ? "landscape" : "portrait"] : typeof contentWidth === "function" ? contentWidth(html) : contentWidth;
     html = await fitForPrint(html, { landscape, marginMm, page: kind.startsWith("pdf") });
     try {
       if (kind === "pdf-dl") {
@@ -212,8 +217,14 @@ export function exportMenu({ getHtml, filename = "schedule", landscape = true, m
       close(); perform(it.kind);
     } }, icon(it.ic, 18), el("span", {}, it.label)));
 
+  const pick = (key, opts, label) => {
+    const host = el("div"), draw = () => host.replaceChildren(seg(opts, chosen[key], (v) => { chosen[key] = v; draw(); }, { label }));
+    draw(); return field(label, host);
+  };
+  const form = chosen && el("div", { class: "export-form" }, pick("look", LOOKS(ta), ta ? "வடிவம்" : "Form"), pick("page", PAGES(ta), ta ? "தாள்" : "Page"));
+
   ({ close } = modal({
     title: ta ? "பதிவிறக்கு / பகிர்" : "Download / Share",
-    body: el("div", { class: "export-menu" }, btns),
+    body: el("div", {}, form, el("div", { class: "export-menu" }, btns)),
   }));
 }

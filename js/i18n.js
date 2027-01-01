@@ -108,7 +108,10 @@ export const setTexts = (texts) => { custom = texts && typeof texts === "object"
 export const customWord = (id, lng) => (custom[id] || {})[lng] || "";
 // A schedule's heading or label in the given language.
 export const word = (id, lng = getContentLang()) => customWord(id, lng) || (WORDS[id] || [id, id])[lng === "ta" ? 0 : 1];
-export const roleLabel = (key, lng) => (WORDS[`role.${key}`] ? word(`role.${key}`, lng) : key);
+// Audio / video parts are the congregation's own list, which boards.js knows.
+let partName = () => "";
+export const setPartNames = (fn) => { partName = fn; };
+export const roleLabel = (key, lng) => key.startsWith("av.") ? partName(key.slice(3), lng) || key : (WORDS[`role.${key}`] ? word(`role.${key}`, lng) : key);
 const say = (key, lng) => customWord(`t.${key}`, lng) || (DICT[lng] && DICT[lng][key]) || DICT.en[key] || key;
 // Chrome translation — follows the UI language.
 export const t = (key) => say(key, getLang());

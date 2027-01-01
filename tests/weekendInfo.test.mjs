@@ -17,7 +17,7 @@ test("information weeks print as one line and deleted meetings don't print", () 
   const html = weekendBoardHtml([INFO, OFF, MEET], {});
   assert.match(html, /colspan="5">மண்டல மாநாடு\nசென்னை &lt;2&gt;</);
   assert.equal((html.match(/<tr class="r/g) || []).length, 2);
-  assert.match(weeklyCardHtml("weekend", INFO), /colspan="2">மண்டல மாநாடு/);
+  assert.match(weeklyCardHtml("weekend", INFO), /class="cell info"[^>]*>மண்டல மாநாடு/);
 });
 test("details kept on an information week are not counted as assignments", () => {
   assert.deepEqual(collectAssignments().filter((a) => a.area === "weekend").map((a) => a.date), ["2027-01-24"]);

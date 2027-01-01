@@ -6,6 +6,7 @@ import { fmtDate, monthName } from "../state.js";
 import { renderClmSheet } from "./clmTemplate.js";
 import { CLM_SECTIONS } from "../config.js";
 import { word } from "../i18n.js";
+import { fillTitle } from "./boards.js";
 
 const readerId = (p) => (typeof p.reader === "string" ? p.reader : null);
 const isCbs = (p) => p.cbs === true || p.reader === true || readerId(p) != null;
@@ -17,10 +18,7 @@ export const buildClmWeekHtml = (week, opts = {}) =>
 // Heading shared by the on-screen sheet and the export.
 // "{name}" in the wording stands for the congregation; without one, it goes together
 // with the word or dash that joins it to the rest.
-export const clmTitle = (congName, lang) => {
-  const line = word("sheet.title", lang);
-  return (congName ? line.replace(/\{name\}/g, congName) : line.replace(/\{name\}(\s*சபையின்)?\s*[-–—]?\s*/g, "")).trim();
-};
+export const clmTitle = (congName, lang) => fillTitle(word("sheet.title", lang), { name: congName });
 
 export function buildClmHtml(weeks, { congName, month, lang, name, pubs, notes, icons, tints, header, footer, orientation }) {
   // Display name with Br./Sr. prefix when we can resolve gender; else raw name.

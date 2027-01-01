@@ -4,6 +4,8 @@
 // Pure functions over the store's docs (no network).
 // ============================================================================
 import { store } from "../store.js";
+import { todayIso } from "../state.js";
+import { avParts, avSlot, AV_MAX } from "./boards.js";
 
 // Flatten every assignment across all areas into { pubId, date, area, role, partnerId }.
 export function collectAssignments() {
@@ -41,7 +43,11 @@ export function collectAssignments() {
     if (w.wt) { push(w.wt.conductor, w.date, "weekend", "weekend.wt.conductor", w.wt.reader); push(w.wt.reader, w.date, "weekend", "weekend.wt.reader", w.wt.conductor); }
   }
   // AV
-  for (const r of store.get("av")) { push(r.mixer, r.date, "av", "av.mixer"); push(r.media, r.date, "av", "av.media"); push(r.micLeft, r.date, "av", "av.mic"); push(r.micRight, r.date, "av", "av.mic"); }
+  const parts = avParts(undefined, { all: true }), now = todayIso();
+  for (const r of store.get("av")) for (const p of parts) {
+    if (p.off && (r.date || "") >= now) continue;      // a part taken off the list counts only for the past
+    for (let i = 0; i < (p.off ? AV_MAX : p.n); i++) push(r[avSlot(p.key, i)], r.date, "av", `av.${p.key}`);
+  }
   // FSM
   for (const r of store.get("fsm")) push(r.conductor, r.date, "fsm", "fsm.conductor");
   // Cleaning in-charge
@@ -95,12 +101,12 @@ export function suggestFor(role, gender, { includeExempt = false, all = collectA
 // until searched). `meta` says when they last had it, or what else they already
 // have on `date`. The current holder is always listed, whatever their roles.
 export function pickOptions(role, { date = null, current = null, gender = null, label, busyLabel = (a) => a, dateLabel = (d) => d, text = {}, all = collectAssignments() } = {}) {
-  const last = {}, busy = {};
+  const last = {}, busy = {}, av = role.startsWith("av.");     // any brother can do any audio / video part
   for (const a of all) {
-    if (a.role === role && a.date && a.date !== date && (!last[a.pubId] || a.date > last[a.pubId])) last[a.pubId] = a.date;
+    if ((av ? a.area === "av" : a.role === role) && a.date && a.date !== date && (!last[a.pubId] || a.date > last[a.pubId])) last[a.pubId] = a.date;
     if (date && a.date === date) (busy[a.pubId] || (busy[a.pubId] = new Set())).add(a.area);
   }
-  const rank = (p) => (!(p.roles || []).includes(role) ? 2 : p.exempt ? 1 : 0);
+  const rank = (p) => (!av && !(p.roles || []).includes(role) ? 2 : p.exempt ? 1 : 0);
   return store.get("publishers")
     .filter((p) => p.id === current || (p.active !== false && (!gender || p.gender === gender || (!p.gender && gender === "brother"))))
     .map((p) => ({ p, r: rank(p) }))

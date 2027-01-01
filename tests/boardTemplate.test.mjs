@@ -1,7 +1,7 @@
 import "./_env.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { renderRoleBoard, renderDateBoard, renderBoardCard, THEMES, resolveTheme, ICONS } from "../js/features/boardTemplate.js";
+import { renderRoleBoard, renderDateBoard, renderCards, cardColumns, THEMES, resolveTheme, ICONS } from "../js/features/boardTemplate.js";
 
 const wed = [{ label: "மே 6", iso: "2026-05-06" }, { label: "மே 13", iso: "2026-05-13" }];   // Wednesdays only
 const mixed = [{ label: "மே 6", iso: "2026-05-06" }, { label: "மே 10", iso: "2026-05-10" }]; // Wed + Sun
@@ -79,14 +79,28 @@ test("date board: date cells use the accent colour via .dl", () => {
   assert.ok(html.includes(`--accent:${THEMES["light-1"].accents.fsm}`));
 });
 
-test("card: array values stack with <br>; date line present", () => {
-  const html = renderBoardCard({
-    kind: "av", title: "AV", icon: "speaker", theme: "light-1",
-    date: { label: "மே 6, 2026", iso: "2026-05-06" },
-    fields: [{ icon: "mic", label: "மைக்", value: ["Br. A", "Br. B"] }],
-  });
-  assert.ok(html.includes("Br. A<br>Br. B"));
-  assert.ok(html.includes("மே 6, 2026"));
+const cardCfg = (n, o = {}) => ({ kind: "av", title: "AV", month: "M", theme: "light-1", rows: [{ label: "மைக்" }, { band: "B", glyph: "clm" }, { wide: true }],
+  cards: Array.from({ length: n }, (_, i) => ({ date: { label: `d${i}`, iso: `2026-05-${String(3 + i).padStart(2, "0")}` }, cells: [["Br. A", "", "Br. B"], null, { no: 4, text: "<T>" }] })), ...o });
+test("cards: several names stack, blanks left out; headings and full-width rows", () => {
+  const html = renderCards(cardCfg(1, { one: true }));
+  assert.ok(html.includes("<i>Br. A</i><i>Br. B</i>") && html.includes("d0") && html.includes("ஞாயிறு"));
+  assert.ok(html.includes(">B</td>") && html.includes("&lt;T&gt;") && html.includes(THEMES["light-1"].accents.clm));
+  assert.ok(html.includes('class="board card"') && html.includes("@page{size:A4 portrait"));
+});
+test("cards: every line of cards is one table, widths add up to the page", () => {
+  for (const landscape of [true, false]) for (const n of [1, 2, 3, 4, 5, 6, 8, 9, 10, 13, 18]) {
+    const html = renderCards(cardCfg(n, { landscape })), cols = cardColumns(n, landscape, 3);
+    assert.equal((html.match(/<table class="cards"/g) || []).length, Math.ceil(n / cols), `${n}`);
+    const w = [...html.split("<colgroup>")[1].split("</colgroup>")[0].matchAll(/width:([\d.]+)%/g)].map((m) => +m[1]);
+    assert.equal(w.length, cols * 4 - 1); assert.ok(Math.abs(w.reduce((a, b) => a + b, 0) - 100) < 0.1, `${n}: ${w}`);
+  }
+});
+test("cards: a page for each month when given pages; an information week spans its card", () => {
+  const html = renderCards({ ...cardCfg(0), pages: [{ month: "Jan", cards: cardCfg(4).cards }, { month: "Feb", cards: [{ date: { label: "x", iso: "2026-06-07" }, info: "Convention", cells: [] }] }] });
+  assert.equal((html.match(/<div class="board/g) || []).length, 2);
+  assert.ok(html.includes("<span>Jan</span>") && html.includes("<span>Feb</span>"));
+  assert.match(html, /class="cell info" colspan="3" rowspan="3"[^>]*>Convention</);
+  assert.equal((html.match(/Convention/g) || []).length, 1);
 });
 
 test("escaping in labels/cells", () => {
@@ -110,9 +124,7 @@ test("icons exist for every field icon used by the boards", () => {
 
 test("print-fit @page: role/fsm landscape, card portrait, weekend portrait+compact", () => {
   assert.ok(renderRoleBoard(roleCfg()).includes("@page{size:A4 landscape;margin:6mm}"));
-  const card = renderBoardCard({ kind: "av", title: "AV", icon: "speaker", theme: "light-1",
-    date: { label: "மே 6", iso: "2026-05-06" }, fields: [{ label: "x", value: "y" }] });
-  assert.ok(card.includes("@page{size:A4 portrait;margin:6mm}"));
+  assert.ok(renderCards(cardCfg(3, { landscape: true })).includes("@page{size:A4 landscape;margin:6mm}"));
   const wk = renderDateBoard({ kind: "weekend", title: "W", icon: "tower", theme: "light-1",
     orientation: "portrait", compact: true, columns: [{ key: "a", label: "A" }],
     rows: [{ date: { label: "மே 3", iso: "2026-05-03" }, cells: { a: "x" } }] });

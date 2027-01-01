@@ -425,3 +425,14 @@ table.wording .wc { width: 116px; } table.wording textarea.input { display: bloc
 .wording .input { border-color: transparent; background: transparent; } .wording .input:hover { border-color: var(--border-strong); } .wording .input:focus { background: var(--surface); }
 .wording .input.mine { border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); background: var(--accent-soft); font-weight: 600; }
 @media (max-width: 700px) { table.ruled.plain.wording td:not(.acol) { display: grid; width: auto; padding: 4px 8px 4px 14px; font-size: inherit; grid-template-columns: 64px minmax(0, 1fr); } table.wording colgroup { display: none; } table.wording .acol { position: static !important; text-align: right; } table.wording .acol:empty { display: none !important; } table.ruled.plain.wording thead { display: block; margin-bottom: 8px; } table.ruled.plain.wording thead :is(tr, th) { display: block; border: 0; background: none; padding: 0; margin: 0; } }
+
+/* ---- Audio / video parts, printed sheets ---- */
+.parts { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.parts li { display: flex; align-items: center; gap: 8px; }
+.parts-n { display: grid; flex: 1; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; min-width: 0; }
+.parts .select { flex: none; width: 138px; } .parts .up { display: inline-flex; transform: rotate(-90deg); }
+.stack { display: grid; } .stack > * + * { border-top: 1px dashed var(--border); } .stack .ecell { min-height: 38px; }
+.srow-c .two { display: flex; gap: 8px; } .two .select { width: 126px; }
+.export-form { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 18px; } .export-form .seg { display: flex; } .export-form .seg button { flex: 1; }
+@media (max-width: 700px) { .parts li { flex-wrap: wrap; padding-bottom: 10px; border-bottom: 1px solid var(--border); } .parts-n { flex: 1 1 100%; } .parts .select { flex: 1; } .two .select { flex: 1; width: auto; } }
+@media (max-width: 700px) { .toolbar-r { flex-wrap: wrap; } .export-form { grid-template-columns: minmax(0, 1fr); } }

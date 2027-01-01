@@ -44,7 +44,7 @@ export const CLM_SECTIONS = [
 ];
 
 // Assignment roles a publisher can be qualified for, grouped by area
-// (names in words.js, read with roleLabel).
+// (names in words.js, read with roleLabel). Audio / video has none: any brother can do any part.
 export const ROLES = [
   { key: "clm.chairman",      area: "clm" },
   { key: "clm.prayer",        area: "clm" },
@@ -58,9 +58,6 @@ export const ROLES = [
   { key: "weekend.talk",      area: "weekend" },
   { key: "weekend.wt.conductor", area: "weekend" },
   { key: "weekend.wt.reader", area: "weekend" },
-  { key: "av.mixer",          area: "av" },
-  { key: "av.media",          area: "av" },
-  { key: "av.mic",            area: "av" },
   { key: "cleaning.incharge", area: "cleaning" },
   { key: "fsm.conductor",     area: "fsm" },
   { key: "attendant.attendant", area: "attendant" },

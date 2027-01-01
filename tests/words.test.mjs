@@ -25,7 +25,8 @@ test("every word has both languages, and every word the code asks for exists", (
 test("the screen lists every text once", () => {
   const ids = textGroups().flatMap((g) => Object.keys(g.words));
   assert.equal(new Set(ids).size, ids.length);
-  assert.equal(ids.length, Object.keys(WORDS).length + Object.keys(screenWords()).length);
+  // audio / video parts are named on their own form
+  assert.equal(ids.length, Object.keys(WORDS).filter((k) => !/^av\.(?!heading)/.test(k)).length + Object.keys(screenWords()).length);
   assert.ok(textGroups().every((g) => Object.values(g.words).every(Boolean)));
 });
 test("one edit: saved per language, blank or the original removes it", () => {

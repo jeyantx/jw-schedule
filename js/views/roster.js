@@ -8,11 +8,11 @@ import { store, uid } from "../store.js";
 import { getLang, t } from "../i18n.js";
 import { el, icon, toast, modal, menu, toolbar, field } from "../ui.js";
 import { S, inMonth, monthName, fmtDate, shortDate, monthDates, todayIso } from "../state.js";
-import { kindFields, kindMeetingDays, roleBoardHtml, fsmBoardHtml, weeklyCardHtml, displayName, groupLabel, contentLangFor, congLabel, monthStatus } from "../features/boards.js";
-import { PRINTABLE } from "../features/boardTemplate.js";
+import { kindFields, fieldParts, kindMeetingDays, scheduleHtml, printPrefs, weeklyCardHtml, displayName, groupLabel, contentLangFor, congLabel, monthStatus } from "../features/boards.js";
 import { exportMenu } from "../features/pdf.js";
 import { cell, personPicker, groupPicker, textEditor, pastValues, dateBlock, saveRecord, removeRecord } from "./inline.js";
 import { statusText } from "./status.js";
+import { editAvParts } from "./avParts.js";
 
 export function makeRoster(kind) {
   return function renderRoster() {
@@ -23,6 +23,7 @@ export function makeRoster(kind) {
     const groups = store.get("groups");
     const dateField = kind === "cleaning" ? "weekOf" : "date";
     const fields = kindFields(kind, undefined, clang); // table columns → this schedule's content language
+    const columns = fieldParts(fields);   // a part with several brothers is one column
     const all = store.get(kind);
 
     const rows = all.filter((r) => inMonth(r[dateField])).sort((a, b) => a[dateField].localeCompare(b[dateField]));
@@ -48,7 +49,7 @@ export function makeRoster(kind) {
         // the same person twice on one date is nearly always a slip
         const twice = v && fields.some((o) => o.key !== f.key && o.type === "person" && r[o.key] === v);
         return cell({ ...base, text: personText(v), flag: twice && L("இதே தேதியில் இரண்டு முறை", "Twice on the same date"),
-          editor: (back) => personPicker({ role: f.role, date: line.date, current: v || null, onPick: (id) => write(line, { [f.key]: id }), onCancel: back }) });
+          editor: (back) => personPicker({ role: f.role, gender: kind === "av" ? "brother" : null, date: line.date, current: v || null, onPick: (id) => write(line, { [f.key]: id }), onCancel: back }) });
       }
       if (f.type === "group") {
         const g = groups.find((x) => x.id === v);
@@ -71,13 +72,14 @@ export function makeRoster(kind) {
     }
 
     const table = el("div", { class: "board" }, el("table", { class: `ruled k-${kind}` },
-      el("thead", {}, el("tr", {}, el("th", { class: "dcol" }, clang === "ta" ? "தேதி" : "Date"), fields.map((f) => el("th", {}, f.label)), el("th", { class: "acol" }))),
+      el("thead", {}, el("tr", {}, el("th", { class: "dcol" }, clang === "ta" ? "தேதி" : "Date"), columns.map((c) => el("th", {}, c.label)), el("th", { class: "acol" }))),
       el("tbody", {}, lines.map((line) => el("tr", { class: `${line.date < today ? "past" : ""} ${line.date === next ? "next" : ""}` },
         el("td", { class: "dcol" }, dateBlock(line.date, clang)),
-        fields.map((f) => el("td", { dataset: { label: f.label } }, fieldCell(line, f))),
+        columns.map((c) => el("td", { dataset: { label: c.label } }, c.fields.length > 1 ? el("div", { class: "stack" }, c.fields.map((f) => fieldCell(line, f))) : fieldCell(line, c.fields[0]))),
         el("td", { class: "acol" }, rowMenu(line)))))));
 
     const bar = toolbar(statusText(monthStatus(kind, expected, rows), lang),
+      kind === "av" && store.canEditKind("meta") ? el("button", { class: "btn", type: "button", onClick: editAvParts }, icon("pencil", 16), L("வேலைகள்", "Parts")) : null,
       canEdit ? el("button", { class: "btn", type: "button", onClick: () => openEditor(null) }, icon("plus", 16), t("addDate")) : el("span", { class: "tag" }, t("viewOnlyNote")),
       rows.length ? el("button", { class: "btn btn-primary", type: "button", onClick: shareMonth }, icon("share", 16), L("ஏற்றுமதி", "Export")) : null);
 
@@ -94,9 +96,9 @@ export function makeRoster(kind) {
     function shareMonth() {
       const opts = { congName: congLabel(clang), month: monthName(S.month, clang) };
       exportMenu({
-        getHtml: () => (kind === "fsm" ? fsmBoardHtml(rows, opts) : roleBoardHtml(kind, rows, opts)),
+        layout: printPrefs(kind), getHtml: (layout) => scheduleHtml(kind, rows, { ...opts, ...layout }),
         filename: `${kind}-${monthName(S.month, "en").replace(" ", "-").toLowerCase()}`,
-        landscape: true, contentWidth: PRINTABLE.landscape, title: `${t(kind)} — ${monthName(S.month, lang)}`,
+        title: `${t(kind)} — ${monthName(S.month, lang)}`,
       });
     }
     function shareCard(r) {
@@ -116,7 +118,7 @@ export function makeRoster(kind) {
         else if (f.type === "check") return el("label", { class: "check" }, el("input", { type: "checkbox", checked: !!draft[f.key], onChange: (e) => { draft[f.key] = e.target.checked; } }), f.label);
         else if (f.type === "group") node = el("select", { class: "select", onChange: (e) => { draft[f.key] = e.target.value || null; } },
           el("option", { value: "" }, "—"), groups.map((g) => el("option", { value: g.id, selected: draft[f.key] === g.id }, groupLabel(g, lang))));
-        else node = personPicker({ role: f.role, date: dateI.value, current: draft[f.key] || null, autofocus: false, onPick: (v) => { draft[f.key] = v; } });
+        else node = personPicker({ role: f.role, gender: kind === "av" ? "brother" : null, date: dateI.value, current: draft[f.key] || null, autofocus: false, onPick: (v) => { draft[f.key] = v; } });
         return field(f.label, node);
       });
       modal({

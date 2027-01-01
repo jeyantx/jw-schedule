@@ -7,8 +7,7 @@ import { store, uid } from "../store.js";
 import { getLang, t, word } from "../i18n.js";
 import { el, icon, toast, modal, menu, toolbar, field, undoToast } from "../ui.js";
 import { S, monthName, monthRangeLabel, fmtDate, shortDate, monthDates, todayIso } from "../state.js";
-import { weekendBoardHtml, weeklyCardHtml, kindMeetingDays, sheetPrefs, contentLangFor, congLabel, displayName, monthStatus, isInfo, isOff, weekendRows } from "../features/boards.js";
-import { PRINTABLE } from "../features/boardTemplate.js";
+import { scheduleHtml, printPrefs, weeklyCardHtml, kindMeetingDays, sheetPrefs, contentLangFor, congLabel, displayName, monthStatus, isInfo, isOff, weekendRows } from "../features/boards.js";
 import { exportMenu } from "../features/pdf.js";
 import { cell, personPicker, textEditor, pastValues, dateBlock, saveRecord, removeRecord } from "./inline.js";
 import { statusText } from "./status.js";
@@ -176,9 +175,9 @@ export function renderWeekend() {
   const bar = toolbar(statusText(monthStatus("weekend", expected, rows), lang),
     canEdit ? addBtn : el("span", { class: "tag" }, t("viewOnlyNote")),
     rows.length ? el("button", { class: "btn btn-primary", type: "button", onClick: () => exportMenu({
-      getHtml: () => weekendBoardHtml(rows, { congName: congLabel(clang), month: spanLabel }),
+      layout: printPrefs("weekend"), getHtml: (layout) => scheduleHtml("weekend", rows, { congName: congLabel(clang), month: spanLabel, ...layout }),
       filename: `weekend-${monthName(S.month, "en").replace(" ", "-").toLowerCase()}`,
-      landscape: true, contentWidth: PRINTABLE.landscape, title: `${t("weekend")} — ${spanLabel}` }) }, icon("share", 16), L("ஏற்றுமதி", "Export")) : null);
+      title: `${t("weekend")} — ${spanLabel}` }) }, icon("share", 16), L("ஏற்றுமதி", "Export")) : null);
 
   return el("div", { class: "view" }, bar, table);
 

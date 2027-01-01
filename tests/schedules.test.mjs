@@ -10,15 +10,15 @@ const { monthItems } = await import("../js/views/dashboard.js");
 
 store.docs.meta = { sheet: { midweekDay: 3 } };
 store.docs.publishers = [
-  { id: "a", name: "அ", nameEn: "Alan", gender: "brother", roles: ["av.mic"], active: true },
-  { id: "b", name: "ஆ", nameEn: "Ben", gender: "brother", roles: ["av.mic"], active: true },
-  { id: "c", name: "இ", nameEn: "Carl", gender: "brother", roles: ["av.mic"], active: true, exempt: true },
+  { id: "a", name: "அ", nameEn: "Alan", gender: "brother", roles: ["attendant.attendant"], active: true },
+  { id: "b", name: "ஆ", nameEn: "Ben", gender: "brother", roles: ["attendant.attendant"], active: true },
+  { id: "c", name: "இ", nameEn: "Carl", gender: "brother", roles: ["attendant.attendant"], active: true, exempt: true },
   { id: "d", name: "ஈ", nameEn: "Dan", gender: "brother", roles: [], active: true },
-  { id: "e", name: "உ", nameEn: "Ed", gender: "brother", roles: ["av.mic"], active: false },
+  { id: "e", name: "உ", nameEn: "Ed", gender: "brother", roles: ["attendant.attendant"], active: false },
 ];
-store.docs.av = [{ id: "1", date: "2027-01-03", micLeft: "a" }, { id: "2", date: "2027-01-06", micLeft: "b" }];
+store.docs.attendant = [{ id: "1", date: "2027-01-03", hall: "a" }, { id: "2", date: "2027-01-06", hall: "b" }];
 
-const opts = (o = {}) => pickOptions("av.mic", { label: (p) => p.nameEn, text: { unmarked: "unmarked", exempt: "exempt", never: "never" }, ...o });
+const opts = (o = {}) => pickOptions("attendant.attendant", { label: (p) => p.nameEn, text: { unmarked: "unmarked", exempt: "exempt", never: "never" }, ...o });
 
 test("pickOptions: longest-without first, then exempt, then unmarked; inactive left out", () => {
   assert.deepEqual(opts().map((o) => o.value), ["a", "b", "c", "d"]);

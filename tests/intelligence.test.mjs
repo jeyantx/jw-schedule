@@ -20,7 +20,7 @@ store.docs.fsm = [{ date: "2026-05-02", conductor: "p2" }];
 test("collectAssignments covers the new AV/cleaning/attendant models", () => {
   const all = collectAssignments();
   const roles = new Set(all.map((a) => a.role));
-  for (const r of ["av.mixer", "av.media", "av.mic", "cleaning.incharge", "attendant.attendant", "fsm.conductor", "clm.cbs.reader"])
+  for (const r of ["av.mixer", "av.media", "av.micLeft", "av.micRight", "cleaning.incharge", "attendant.attendant", "fsm.conductor", "clm.cbs.reader"])
     assert.ok(roles.has(r), `missing ${r}`);
 });
 

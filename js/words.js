@@ -22,12 +22,16 @@ export const WORD_GROUPS = [
     "part.EB": ["நம்பிக்கைகளை விளக்குவது", "Explaining your beliefs"],
     "part.T": ["பேச்சு", "Talk"],
   } },
+  { id: "print", area: "settings", title: ["மற்ற அச்சு அட்டவணைகள்", "The other printed sheets"], words: {
+    "print.title": ["{name} சபையின் - {schedule}", "{name} — {schedule}"],
+  } },
   { id: "weekend", area: "weekend", title: ["வார இறுதி அட்டவணை", "Weekend schedule"], words: {
     "weekend.heading": ["வார இறுதி கூட்டம்", "Weekend meeting"],
     "weekend.chairman": ["சேர்மன்", "Chairman"],
     "weekend.talk": ["பொதுப் பேச்சு", "Public talk"],
     "weekend.speaker": ["பேச்சாளர்", "Speaker"],
     "weekend.watchtower": ["காவற்கோபுரம்", "Watchtower"],
+    "weekend.conductor": ["நடத்துபவர்", "Conductor"],
     "weekend.reader": ["வாசிப்பு", "Reader"],
     "weekend.regional": ["மண்டல மாநாடு", "Regional convention"],
     "weekend.circuit": ["வட்டார மாநாடு", "Circuit assembly"],
@@ -37,10 +41,6 @@ export const WORD_GROUPS = [
   } },
   { id: "av", area: "av", title: ["ஒலி / ஒளி அட்டவணை", "Audio / video schedule"], words: {
     "av.heading": ["ஒலி / ஒளி அமைப்பு", "Audio / Video"],
-    "av.mixer": ["ஆடியோ மிக்சர்", "Audio Mixer"],
-    "av.media": ["மீடியா & Zoom", "Media & Zoom"],
-    "av.micLeft": ["மைக் - இடது / மேடை", "Mic - Left / Stage"],
-    "av.micRight": ["மைக் - வலது", "Mic - Right"],
   } },
   { id: "cleaning", area: "cleaning", title: ["சுத்தம் அட்டவணை", "Cleaning schedule"], words: {
     "cleaning.heading": ["சுத்தம் செய்தல்", "Cleaning"],
@@ -75,13 +75,18 @@ export const WORD_GROUPS = [
     "role.weekend.talk": ["பொது பேச்சாளர்", "Public Talk Speaker"],
     "role.weekend.wt.conductor": ["காவற்கோபுர நடத்துபவர்", "Watchtower Conductor"],
     "role.weekend.wt.reader": ["காவற்கோபுர வாசிப்பாளர்", "Watchtower Reader"],
-    "role.av.mixer": ["ஆடியோ மிக்சர்", "Audio Mixer"],
-    "role.av.media": ["மீடியா & Zoom", "Media & Zoom"],
-    "role.av.mic": ["மைக்", "Mic"],
     "role.cleaning.incharge": ["சுத்தம் பொறுப்பாளர்", "Cleaning In-charge"],
     "role.fsm.conductor": ["வெளி ஊழிய நடத்துபவர்", "Field Service Conductor"],
     "role.attendant.attendant": ["வரவேற்பாளர்", "Attendant"],
   } },
 ];
-export const WORDS = Object.assign({}, ...WORD_GROUPS.map((g) => g.words));
+// The usual audio / video parts. Their names are changed together with the list of
+// parts (views/avParts.js), not on the Wording screen.
+const AV_PARTS = {
+  "av.mixer": ["ஆடியோ மிக்சர்", "Audio Mixer"],
+  "av.media": ["மீடியா & Zoom", "Media & Zoom"],
+  "av.micLeft": ["மைக் - இடது / மேடை", "Mic - Left / Stage"],
+  "av.micRight": ["மைக் - வலது", "Mic - Right"],
+};
+export const WORDS = Object.assign({}, AV_PARTS, ...WORD_GROUPS.map((g) => g.words));
 export const PORTION_CODES = ["SC", "FU", "MD", "EB", "T"];

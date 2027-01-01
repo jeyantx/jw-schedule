@@ -47,18 +47,32 @@ async function openFrame(html, width) {
   return { f, d };
 }
 
+// "Br. Name" stays together: a name alone on its line reads like someone else.
+function keepTitles(d) {
+  const walk = d.createTreeWalker(d.body, 4);      // text nodes
+  for (let n = walk.nextNode(); n; n = walk.nextNode()) if (/^(Br|Sr)\. /.test(n.data) && n.parentElement.closest("td.cell")) n.data = n.data.replace(/^(Br|Sr)\. /, "$1.\u00a0");
+}
+
 // Longest word wider than its cell → shrink that cell (never below 72%).
 function shrinkLongWords(d) {
   // a canvas of that frame: only there is the printed font sure to be loaded
   const ctx = d.createElement("canvas").getContext("2d");
   let n = 0;
-  d.querySelectorAll("td.cell:not(.info), td.assignee, .rl").forEach((c) => {
+  keepTitles(d);      // again for every width tried
+  d.querySelectorAll("td.cell:not(.info), td.assignee, .rl, .dl").forEach((c) => {
     c.style.fontSize = "";
-    const text = c.textContent.trim(); if (!text) return;      // innerText is empty in a hidden frame
+    // word by word, each piece of text on its own (a weekday and its date are two)
+    const words = () => { const out = [], walk = d.createTreeWalker(c, 4); for (let x = walk.nextNode(); x; x = walk.nextNode()) out.push(...x.data.split(/[ \n\t]+/)); return out; };
+    if (!c.textContent.trim()) return;      // innerText is empty in a hidden frame
     const cs = d.defaultView.getComputedStyle(c), size = parseFloat(cs.fontSize);
     ctx.font = `${cs.fontWeight} ${size}px "Noto Sans Tamil"`;
     const room = c.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - 1;
-    const widest = Math.max(...text.split(/\s+/).map((w) => ctx.measureText(w).width));
+    const wide = () => Math.max(...words().map((w) => ctx.measureText(w).width));
+    let widest = wide();
+    if (room > 0 && room / widest < 0.8 && c.textContent.includes(".\u00a0")) {      // too long for one line even smaller: let it wrap there
+      const walk = d.createTreeWalker(c, 4); for (let x = walk.nextNode(); x; x = walk.nextNode()) x.data = x.data.replace(".\u00a0", ". ");
+      widest = wide();
+    }
     if (widest > room && room > 0) { c.style.fontSize = `${(size * Math.max(0.72, room / widest)).toFixed(2)}px`; n++; }
   });
   return n;
@@ -80,7 +94,7 @@ export async function fitForPrint(html, { landscape = true, marginMm = 6, page =
   try {
     const box = pageBox(landscape, marginMm);
     frame = await openFrame(html, box.w + 40);
-    const { d } = frame, board = d.querySelector(".board"), sheet = d.querySelector(".fit");
+    const { d } = frame, boards = [...d.querySelectorAll(".board")], board = boards[0], sheet = d.querySelector(".fit");
     const doctype = d.compatMode === "BackCompat" ? "" : "<!DOCTYPE html>\n";
     let changed = shrinkLongWords(d) > 0, css = "";
     if (page && sheet) {
@@ -91,8 +105,9 @@ export async function fitForPrint(html, { landscape = true, marginMm = 6, page =
     } else if (page && board) {
       const card = board.classList.contains("card"), base = board.offsetWidth;
       const seen = new Map();
-      const lay = (w) => { board.style.width = `${Math.floor(w)}px`; board.style.maxWidth = "none"; return shrinkLongWords(d); };
-      const at = (w) => { const k = Math.floor(w); if (!seen.has(k)) { lay(k); seen.set(k, { h: board.offsetHeight, lines: countLines(d) }); } return seen.get(k); };
+      // several pages (a month each) share one size, so they look alike on the wall
+      const lay = (w) => { boards.forEach((b) => { b.style.width = `${Math.floor(w)}px`; b.style.maxWidth = "none"; }); return shrinkLongWords(d); };
+      const at = (w) => { const k = Math.floor(w); if (!seen.has(k)) { lay(k); seen.set(k, { h: Math.max(...boards.map((b) => b.offsetHeight)), lines: countLines(d) }); } return seen.get(k); };
       if (card) {
         const z = Math.min(MAX_CARD, box.w / base, box.h / at(base).h);
         css = `@media print{.board{zoom:${z.toFixed(4)};max-width:none!important}}`;
@@ -101,12 +116,12 @@ export async function fitForPrint(html, { landscape = true, marginMm = 6, page =
         if (z) css = `@media print{.board{zoom:${z};width:${Math.floor(box.w / z)}px!important;max-width:none!important}}`;
         changed = lay(z ? box.w / z : base) > 0 || changed;   // long names, at the width that will be printed
       }
-      board.style.width = ""; board.style.maxWidth = "";
+      boards.forEach((b) => { b.style.width = ""; b.style.maxWidth = ""; });
     }
     // the printer obeys the page margin written in the html, so write the one used above
     if (page) css += `@page{size:A4 ${landscape ? "landscape" : "portrait"};margin:${marginMm}mm}`;
     if (css) { const s = d.createElement("style"); s.textContent = css; d.head.append(s); changed = true; }
-    return changed ? doctype + d.documentElement.outerHTML : html;
+    return changed || d.body.textContent.includes(".\u00a0") ? doctype + d.documentElement.outerHTML : html;
   } catch (e) { return html; }
   finally { if (frame) frame.f.remove(); }
 }
