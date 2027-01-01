@@ -411,3 +411,5 @@ table.ruled tr.info .ecell { align-items: center; padding: 10px 14px; text-align
 .g-slot { display: grid; place-items: center; min-height: 44px; margin: 24px 0 6px; }
 .g-note { min-height: 1.5em; text-align: center; } .g-note.bad { color: var(--danger); }
 .who-am-i { margin-top: 12px; font-weight: 700; overflow-wrap: anywhere; }
+/* Google's button is a light iframe: without this it gets a white box in the dark theme. */
+.g-slot, .g-slot iframe { color-scheme: light; }
