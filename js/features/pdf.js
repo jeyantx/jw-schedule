@@ -108,6 +108,24 @@ async function shareBlob(blob, filename, mime, title) {
   toast(ta ? "பகிர்வு கிடைக்கவில்லை — பதிவிறக்கப்பட்டது" : "Sharing unavailable — downloaded instead");
 }
 
+// The server never makes a picture shorter than 800px, so a short card comes back
+// with a blank strip below it. Cut that off, keeping the same white edge as above.
+export function lastInkRow(data, width, height) {
+  for (let y = height - 1; y >= 0; y--) for (let x = 0; x < width; x += 2) { const i = (y * width + x) * 4; if (data[i] < 245 || data[i + 1] < 245 || data[i + 2] < 245) return y; }
+  return -1;
+}
+async function trimPicture(blob) {
+  try {
+    const bmp = await createImageBitmap(blob), c = document.createElement("canvas"); c.width = bmp.width; c.height = bmp.height;
+    const g = c.getContext("2d", { willReadFrequently: true }); g.drawImage(bmp, 0, 0);
+    const last = lastInkRow(g.getImageData(0, 0, c.width, c.height).data, c.width, c.height);
+    const edge = Math.round(IMG_CONTENT_PAD * IMG_ZOOM), h = last + 1 + edge;
+    if (last < 0 || h >= bmp.height - 4) return blob;
+    const o = document.createElement("canvas"); o.width = bmp.width; o.height = h; o.getContext("2d").drawImage(bmp, 0, 0);
+    return (await new Promise((r) => o.toBlob(r, "image/png"))) || blob;
+  } catch { return blob; }
+}
+
 /* ---- plain download paths ---------------------------------------------- */
 export async function exportPdf(html, filename = "schedule", { landscape = true, marginMm = 6 } = {}) {
   const b = busy(t("preparing"));
@@ -127,7 +145,7 @@ export async function exportImage(html, filename = "schedule", { width = 1120, c
   html = await fitForPrint(html, { page: false });
   try {
     const plan = imagePlan(html, contentWidth);
-    const blob = await api.image(plan.html, { width: plan.width ?? width, fullPage: true, filename });
+    const blob = await trimPicture(await api.image(plan.html, { width: plan.width ?? width, fullPage: true, filename }));
     downloadBlob(blob, `${filename}.png`);
     b.update(t("downloaded"), "ok");
   } catch (e) {
@@ -165,11 +183,11 @@ export function exportMenu({ getHtml, filename = "schedule", landscape = true, m
         b.dismiss(); await shareBlob(blob, `${filename}.pdf`, "application/pdf", title || filename);
       } else if (kind === "img-dl") {
         const plan = imagePlan(html, cw);
-        const blob = await api.image(plan.html, { width: plan.width ?? width, fullPage: true, filename });
+        const blob = await trimPicture(await api.image(plan.html, { width: plan.width ?? width, fullPage: true, filename }));
         downloadBlob(blob, `${filename}.png`); b.update(t("downloaded"), "ok");
       } else if (kind === "img-share") {
         const plan = imagePlan(html, cw);
-        const blob = await api.image(plan.html, { width: plan.width ?? width, fullPage: true, filename });
+        const blob = await trimPicture(await api.image(plan.html, { width: plan.width ?? width, fullPage: true, filename }));
         b.dismiss(); await shareBlob(blob, `${filename}.png`, "image/png", title || filename);
       }
     } catch (e) {

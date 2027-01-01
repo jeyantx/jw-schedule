@@ -55,3 +55,11 @@ test("imagePlan: missing/zero contentWidth → passthrough (legacy path, no wrap
   assert.equal(p.html, card);                         // untouched
   assert.equal(imagePlan(card, 0).html, card);
 });
+
+test("short pictures: the last row with ink is found, white below it is not", async () => {
+  const { lastInkRow } = await import("../js/features/pdf.js");
+  const w = 4, h = 6, px = new Uint8ClampedArray(w * h * 4).fill(255);
+  assert.equal(lastInkRow(px, w, h), -1);
+  px.set([20, 20, 20, 255], (3 * w + 2) * 4);
+  assert.equal(lastInkRow(px, w, h), 3);
+});

@@ -85,7 +85,7 @@ export async function fitForPrint(html, { landscape = true, marginMm = 6, page =
     let changed = shrinkLongWords(d) > 0, css = "";
     if (page && sheet) {
       // the midweek sheet has fixed columns: scale it as one piece
-      const w = sheet.offsetWidth, h = sheet.offsetHeight;
+      const w = sheet.offsetWidth, h = sheet.offsetHeight + 14;   // + the line it stands on, or a blank page follows
       const z = Math.min(landscape ? 1 : MAX_CARD, box.w / w, box.h / h);
       css = `@media print{.fit{zoom:${Math.max(0.5, z).toFixed(4)}!important}}`;
     } else if (page && board) {
@@ -103,6 +103,8 @@ export async function fitForPrint(html, { landscape = true, marginMm = 6, page =
       }
       board.style.width = ""; board.style.maxWidth = "";
     }
+    // the printer obeys the page margin written in the html, so write the one used above
+    if (page) css += `@page{size:A4 ${landscape ? "landscape" : "portrait"};margin:${marginMm}mm}`;
     if (css) { const s = d.createElement("style"); s.textContent = css; d.head.append(s); changed = true; }
     return changed ? doctype + d.documentElement.outerHTML : html;
   } catch (e) { return html; }
