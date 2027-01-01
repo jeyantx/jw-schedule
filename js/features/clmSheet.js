@@ -5,6 +5,7 @@
 import { fmtDate, monthName } from "../state.js";
 import { renderClmSheet } from "./clmTemplate.js";
 import { CLM_SECTIONS } from "../config.js";
+import { word } from "../i18n.js";
 
 const readerId = (p) => (typeof p.reader === "string" ? p.reader : null);
 const isCbs = (p) => p.cbs === true || p.reader === true || readerId(p) != null;
@@ -14,9 +15,12 @@ export const buildClmWeekHtml = (week, opts = {}) =>
   buildClmHtml([week], { congName: "", month: new Date(week.date + "T00:00:00"), lang: opts.lang || "ta", ...opts, header: false, footer: false, orientation: "portrait" });
 
 // Heading shared by the on-screen sheet and the export.
-export const clmTitle = (congName, lang) => (lang === "ta"
-  ? `${congName ? `${congName} சபையின் - ` : ""}நம் கிறிஸ்தவ வாழ்க்கையும் ஊழியமும் கூட்டத்திற்கான அட்டவணை`
-  : `${congName ? `${congName} — ` : ""}Our Christian Life and Ministry Meeting Schedule`);
+// "{name}" in the wording stands for the congregation; without one, it goes together
+// with the word or dash that joins it to the rest.
+export const clmTitle = (congName, lang) => {
+  const line = word("sheet.title", lang);
+  return (congName ? line.replace(/\{name\}/g, congName) : line.replace(/\{name\}(\s*சபையின்)?\s*[-–—]?\s*/g, "")).trim();
+};
 
 export function buildClmHtml(weeks, { congName, month, lang, name, pubs, notes, icons, tints, header, footer, orientation }) {
   // Display name with Br./Sr. prefix when we can resolve gender; else raw name.
@@ -34,9 +38,8 @@ export function buildClmHtml(weeks, { congName, month, lang, name, pubs, notes, 
   const data = {
     title: clmTitle(congName, lang),
     month: monthName(month, lang),
-    labels: lang === "ta" ? { min: "நிமி" } : { chairman: "Chairman", prayer: "Prayer", reading: "Reading", note: "Note:" },
-    sectionTitles: lang === "ta" ? undefined
-      : Object.fromEntries(CLM_SECTIONS.map((s) => [s.key === "apply" ? "ministry" : s.key, s.en])),
+    labels: Object.fromEntries(["min", "chairman", "prayer", "reading", "note"].map((k) => [k, word(`sheet.${k}`, lang)])),
+    sectionTitles: Object.fromEntries(CLM_SECTIONS.map((x) => [x.key === "apply" ? "ministry" : x.key, word(`sheet.${x.key}`, lang)])),
     icons, tints, notes, header, footer, orientation,
     weeks: sorted.map((w) => {
       const secs = w.sections || {};

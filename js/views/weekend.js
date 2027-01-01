@@ -4,7 +4,7 @@
 // other schedules.
 // ============================================================================
 import { store, uid } from "../store.js";
-import { getLang, t } from "../i18n.js";
+import { getLang, t, word } from "../i18n.js";
 import { el, icon, toast, modal, menu, toolbar, field, undoToast } from "../ui.js";
 import { S, monthName, monthRangeLabel, fmtDate, shortDate, monthDates, todayIso } from "../state.js";
 import { weekendBoardHtml, weeklyCardHtml, kindMeetingDays, sheetPrefs, contentLangFor, congLabel, displayName, monthStatus, isInfo, isOff, weekendRows } from "../features/boards.js";
@@ -45,8 +45,8 @@ export function renderWeekend() {
 
   const PEOPLE = [["chairman", "weekend.chairman"], ["wt.conductor", "weekend.wt.conductor"], ["wt.reader", "weekend.wt.reader"]];
   const LABEL = {
-    "talk.theme": C("பொதுப் பேச்சு", "Public talk"), "talk.speaker": C("பேச்சாளர்", "Speaker"), chairman: C("சேர்மன்", "Chairman"),
-    "wt.conductor": C("காவற்கோபுரம்", "Watchtower"), "wt.reader": C("வாசிப்பாளர்", "Reader"),
+    "talk.theme": word("weekend.talk", clang), "talk.speaker": word("weekend.speaker", clang), chairman: word("weekend.chairman", clang),
+    "wt.conductor": word("weekend.watchtower", clang), "wt.reader": word("weekend.reader", clang),
   };
   const keyOf = (line, path) => `${line.date}:${path}`;
 
@@ -111,7 +111,7 @@ export function renderWeekend() {
     const dateI = el("input", { class: "input", type: "date", value: date || lines.find((l) => !l.rec)?.date || from });
     const text = el("textarea", { class: "input textarea ta", rows: 4, placeholder: L("எதை வேண்டுமானாலும் எழுதலாம்: பெயர், இடம், நேரம்…", "Type anything: name, place, time…") });
     text.value = isInfo(cur) ? cur.info : "";
-    const ideas = [C("மண்டல மாநாடு", "Regional convention"), C("வட்டார மாநாடு", "Circuit assembly"), C("நினைவு நாள் நிகழ்ச்சி", "Memorial"), C("வட்டாரக் கண்காணியின் சந்திப்பு", "Circuit overseer's visit"), C("கூட்டம் இல்லை", "No meeting")];
+    const ideas = [word("weekend.regional", clang), word("weekend.circuit", clang), word("weekend.memorial", clang), word("weekend.overseer", clang), word("weekend.none", clang)];
     const kept = el("p", { class: "hint" });
     const note = () => { const w = all.find((x) => x.date === dateI.value);
       kept.textContent = w && !isInfo(w) ? L("இந்தத் தேதியில் உள்ள விவரங்கள் மறைக்கப்படும், அழிக்கப்படாது.", "Details already filled for this date are hidden, not deleted.") : ""; };

@@ -3,8 +3,8 @@
 // workload) that makes choosing the next person easy.
 // ============================================================================
 import { store, uid } from "../store.js";
-import { ROLES, AREAS, roleLabel } from "../config.js";
-import { getLang, t } from "../i18n.js";
+import { ROLES, AREAS } from "../config.js";
+import { getLang, t, roleLabel } from "../i18n.js";
 import { el, icon, toast, modal, drawer, confirmDialog, toolbar, seg, field, undoToast } from "../ui.js";
 import { S, shortDate, fmtDate, todayIso } from "../state.js";
 import { statsFor, workload, collectAssignments } from "../features/intelligence.js";

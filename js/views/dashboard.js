@@ -4,10 +4,10 @@
 // empty, each a shortcut), and the full programme for this week and next.
 // ============================================================================
 import { store } from "../store.js";
-import { getLang, getContentLang, t } from "../i18n.js";
+import { getLang, getContentLang, t, word, roleLabel } from "../i18n.js";
+import { PORTION_CODES } from "../words.js";
 import { el, icon, combo } from "../ui.js";
 import { S, monthKey, shortDate, weekdayName, monthDates, todayIso } from "../state.js";
-import { roleLabel, PORTION_NAMES } from "../config.js";
 import { collectAssignments } from "../features/intelligence.js";
 import { displayName, pubLabel, kindFields, groupLabel, kindMeetingDays, monthStatus, isTopicOnly, isInfo, isOff } from "../features/boards.js";
 import { SCHEDULES, tile, kindColor } from "../features/kinds.js";
@@ -50,7 +50,7 @@ export function monthItems(kind, monthDate) {
 // publisher's nameEn, then fall back to matching it against the (Tamil) name.
 // Returns null when no confident match exists. Exported for unit tests.
 export function resolveMemberPubId(member, publishers = store.get("publishers")) {
-  const norm = (s) => (s || "").trim().toLowerCase();
+  const norm = (s) => (s || "").replace(/^(Br|Sr)\.\s*/i, "").trim().toLowerCase();
   const nameEn = norm(member && member.nameEn);
   if (!nameEn) return null;
   const hit = publishers.find((p) => norm(p.nameEn) === nameEn) || publishers.find((p) => norm(p.name) === nameEn);
@@ -171,26 +171,26 @@ export function renderDashboard() {
     if (isInfo(w)) return [["", w.info, "info"]];
     const talk = w.talk || {}, wt = w.wt || {};
     return [
-      [C("பொதுப் பேச்சு", "Public talk"), talk.theme],
-      [C("பேச்சாளர்", "Speaker"), [nm(talk.speaker), talk.speakerCong].filter(Boolean).join(" · ")],
-      [C("சேர்மன்", "Chairman"), nm(w.chairman)], [C("காவற்கோபுரம்", "Watchtower"), nm(wt.conductor)], [C("வாசிப்பாளர்", "Reader"), nm(wt.reader)],
+      [word("weekend.talk", clang), talk.theme],
+      [word("weekend.speaker", clang), [nm(talk.speaker), talk.speakerCong].filter(Boolean).join(" · ")],
+      [word("weekend.chairman", clang), nm(w.chairman)], [word("weekend.watchtower", clang), nm(wt.conductor)], [word("weekend.reader", clang), nm(wt.reader)],
     ];
   }
 
   // Midweek: the parts in printed order, each named by its title, type or role.
   function clmLines(w) {
-    const out = [[C("சேர்மன்", "Chairman"), nm(w.chairman)], [C("ஜெபம்", "Prayer"), nm(w.openingPrayer)]];
+    const out = [[word("sheet.chairman", clang), nm(w.chairman)], [word("sheet.prayer", clang), nm(w.openingPrayer)]];
     let n = 0;
     for (const key of ["treasures", "apply", "living"]) for (const [i, p] of ((w.sections || {})[key] || []).entries()) {
       n++;
       const cbs = p.cbs || p.reader === true || typeof p.reader === "string";
-      const label = key === "apply" ? (PORTION_NAMES[p.type] ? C(...PORTION_NAMES[p.type]) : roleLabel("clm.student", clang))
-        : key === "treasures" ? (i === 2 ? C("பைபிள் வாசிப்பு", "Bible reading") : roleLabel(["clm.treasures", "clm.gems"][i] || "clm.treasures", clang))
-        : cbs ? C("பைபிள் படிப்பு", "Bible study") : p.title || roleLabel("clm.living", clang);
+      const label = key === "apply" ? (PORTION_CODES.includes(p.type) ? word(`part.${p.type}`, clang) : roleLabel("clm.student", clang))
+        : key === "treasures" ? (i === 2 ? word("sheet.bible", clang) : roleLabel(["clm.treasures", "clm.gems"][i] || "clm.treasures", clang))
+        : cbs ? word("sheet.study", clang) : p.title || roleLabel("clm.living", clang);
       const who = [nm(p.assignee), nm(p.assistant), typeof p.reader === "string" ? nm(p.reader) : ""].filter(Boolean).join(" + ");
       out.push([`${n}. ${label}`, who || (isTopicOnly(p) ? "—" : ""), `s-${key}${who || isTopicOnly(p) ? "" : " open"}`]);
     }
-    out.push([C("ஜெபம்", "Prayer"), nm(w.closingPrayer)]);
+    out.push([word("sheet.prayer", clang), nm(w.closingPrayer)]);
     return out;
   }
 }

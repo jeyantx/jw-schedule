@@ -2,7 +2,7 @@ import "./_env.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-const { setLang, getLang, getContentLang, getStoredLang, t, tc } = await import("../js/i18n.js");
+const { setLang, getLang, getContentLang, getStoredLang, t, word } = await import("../js/i18n.js");
 const { store } = await import("../js/store.js");
 const { weekendBoardHtml } = await import("../js/features/boards.js");
 
@@ -31,18 +31,18 @@ test("backward compatibility: an unknown/absent stored value falls back sanely",
   assert.equal(typeof t("reader"), "string");
 });
 
-test("t() follows the UI language; tc() follows the content language", () => {
+test("t() follows the UI language; word() follows the content language", () => {
   setLang("ta");
   assert.equal(t("reader"), "வாசிப்பாளர்");
-  assert.equal(tc("reader"), "வாசிப்பாளர்");
+  assert.equal(word("weekend.reader"), "வாசிப்பு");
 
   setLang("en");
   assert.equal(t("reader"), "Reader");
-  assert.equal(tc("reader"), "Reader");
+  assert.equal(word("weekend.reader"), "Reader");
 
   setLang("mixed");
   assert.equal(t("reader"), "Reader");        // chrome → English
-  assert.equal(tc("reader"), "வாசிப்பாளர்");  // content → Tamil
+  assert.equal(word("weekend.reader"), "வாசிப்பு");  // content → Tamil
 });
 
 test("weekendBoardHtml renders Tamil labels + names in mixed mode", () => {
@@ -58,7 +58,7 @@ test("weekendBoardHtml renders Tamil labels + names in mixed mode", () => {
 
   setLang("mixed");
   const mixed = weekendBoardHtml(rec, {});
-  assert.ok(mixed.includes("பொது பேச்சு"));   // Tamil column label
+  assert.ok(mixed.includes("பொதுப் பேச்சு"));   // Tamil column label
   assert.ok(mixed.includes("காவற்கோபுரம்"));   // Tamil column label
   assert.ok(mixed.includes("Br. ஜெயந்த்"));    // Tamil name resolved
   assert.ok(mixed.includes("Sr. மேரி"));
@@ -66,7 +66,7 @@ test("weekendBoardHtml renders Tamil labels + names in mixed mode", () => {
   // sanity: pure-English mode uses English chrome for the same board
   setLang("en");
   const eng = weekendBoardHtml(rec, {});
-  assert.ok(eng.includes("Public Talk"));
+  assert.ok(eng.includes("Public talk"));
   assert.ok(eng.includes("Br. Jeyanth"));
 
   setLang("ta"); // restore default for any later files sharing the process

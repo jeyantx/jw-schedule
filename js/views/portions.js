@@ -17,7 +17,8 @@
 // congregation's tracking-sheet workflow.
 // ============================================================================
 import { store } from "../store.js";
-import { getLang, t } from "../i18n.js";
+import { getLang, t, word } from "../i18n.js";
+import { PORTION_CODES } from "../words.js";
 import { el, icon, modal, toast, toolbar, seg } from "../ui.js";
 import { S, shortDate } from "../state.js";
 import { pubLabel, groupLabel, contentLangFor } from "../features/boards.js";
@@ -240,8 +241,7 @@ export function renderPortions() {
 
   paint();
 
-  const legend = el("p", { class: "key codes" }, [["BR", t("bibleReading")], ["SC", L("பேச ஆரம்பிப்பது", "Starting")], ["FU", L("மறுபடியும் சந்திப்பது", "Following up")], ["MD", L("சீஷர்களை உருவாக்குவது", "Making disciples")],
-    ["EB", L("நம்பிக்கைகளை விளக்குவது", "Explaining beliefs")], ["T", L("பேச்சு", "Talk")], ["ND", t("notDone")]].map(([c, text]) => el("span", {}, el("span", { class: `pcode pcode-${c}` }, c), text)),
+  const legend = el("p", { class: "key codes" }, [["BR", word("sheet.bible", lang)], ...PORTION_CODES.map((c) => [c, word(`part.${c}`, lang)]), ["ND", t("notDone")]].map(([c, text]) => el("span", {}, el("span", { class: `pcode pcode-${c}` }, c), text)),
     el("span", {}, el("b", {}, "a"), t("assistant")), el("span", {}, el("b", {}, "V"), t("volunteer")));
   return el("div", { class: "view" }, toolbar(filterBar), table, legend);
 }

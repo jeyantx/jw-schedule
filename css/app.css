@@ -416,3 +416,12 @@ table.ruled tr.info .ecell { align-items: center; padding: 10px 14px; text-align
 /* Narrow laptop windows: the screen name must fit even while "Offline" is shown. */
 @media (min-width: 901px) and (max-width: 1120px) { .topbar { gap: 7px; } .month-nav { margin-left: 0; } .month-nav .label { min-width: 104px; padding: 0 2px; } .topbar .seg button { padding-inline: 9px; } .topbar .title { flex-shrink: 0; } }
 .g-priv { display: inline-block; margin-top: 14px; }
+
+/* ---- Wording ---- */
+.words { display: grid; gap: 16px; margin-top: 12px; }
+.wg { display: inline-flex; align-items: center; gap: 10px; font-size: var(--fs-lg); color: var(--text); }
+table.wording { table-layout: fixed; } table.ruled.plain.wording td { height: auto; padding: 5px 8px; }
+table.wording .wc { width: 116px; } table.wording textarea.input { display: block; height: auto; min-height: 36px; padding-block: 7px; line-height: 1.4; resize: none; field-sizing: content; }
+.wording .input { border-color: transparent; background: transparent; } .wording .input:hover { border-color: var(--border-strong); } .wording .input:focus { background: var(--surface); }
+.wording .input.mine { border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); background: var(--accent-soft); font-weight: 600; }
+@media (max-width: 700px) { table.ruled.plain.wording td:not(.acol) { display: grid; width: auto; padding: 4px 8px 4px 14px; font-size: inherit; grid-template-columns: 64px minmax(0, 1fr); } table.wording colgroup { display: none; } table.wording .acol { position: static !important; text-align: right; } table.wording .acol:empty { display: none !important; } table.ruled.plain.wording thead { display: block; margin-bottom: 8px; } table.ruled.plain.wording thead :is(tr, th) { display: block; border: 0; background: none; padding: 0; margin: 0; } }

@@ -4,8 +4,9 @@
 // ============================================================================
 import { store, uid } from "../store.js";
 import { api } from "../api.js";
-import { CLM_SECTIONS, ROLES, PORTION_NAMES, roleLabel } from "../config.js";
-import { getLang, t, tc } from "../i18n.js";
+import { CLM_SECTIONS } from "../config.js";
+import { PORTION_CODES, WORDS } from "../words.js";
+import { getLang, t, word, roleLabel } from "../i18n.js";
 import { el, icon, toast, combo, drawer, modal, menu, toolbar } from "../ui.js";
 import { statusText } from "./status.js";
 import { S, inMonth, monthName, fmtDate, monthDates } from "../state.js";
@@ -32,7 +33,7 @@ const storedPicture = async (src) => (isStored(src) ? (await fetch(src)).blob() 
 // a broken-picture icon is worse than none.
 const printable = (weeks) => (weeks || []).map((w) => (w.image && !isStored(w.image) ? { ...w, image: undefined } : w));
 // Ministry-portion type codes (apply section) — feed the Student Portions matrix.
-export const PORTION_TYPES = Object.keys(PORTION_NAMES);
+export const PORTION_TYPES = PORTION_CODES;
 
 // Eight evenly-spread pale pastels offered in the week-colour picker. Built via
 // hslToHex (high L / modest S) so every preset is guaranteed light enough for
@@ -171,17 +172,17 @@ export function renderClm() {
       el("div", { class: "clm-date" }, fmtDate(w.date, clang)),
       more));
 
-    card.append(labelLine(tc("chairman"), personCell(w, "chairman", "clm.chairman", "brother", used), "first"));
-    card.append(labelLine(tc("prayer"), personCell(w, "openingPrayer", "clm.prayer", "brother", {})));
+    card.append(labelLine(word("sheet.chairman", clang), personCell(w, "chairman", "clm.chairman", "brother", used), "first"));
+    card.append(labelLine(word("sheet.prayer", clang), personCell(w, "openingPrayer", "clm.prayer", "brother", {})));
 
     let n = 0;
     CLM_SECTIONS.forEach((sec) => {
       const parts = (w.sections && w.sections[sec.key]) || [];
       card.append(el("div", { class: `clm-sec ${sec.cls}` },
         el("span", { class: "clm-sec-icon" }, clmIcon(sec.key, 24)),
-        el("span", { class: "clm-sec-name" }, sec[clang] || sec.en),
+        el("span", { class: "clm-sec-name" }, word(`sheet.${sec.key}`, clang)),
         canEdit ? el("button", { class: "clm-sec-add", type: "button",
-          title: L("பகுதி சேர்", "Add a part"), "aria-label": `${L("பகுதி சேர்", "Add a part")} — ${sec[lang] || sec.en}`,
+          title: L("பகுதி சேர்", "Add a part"), "aria-label": `${L("பகுதி சேர்", "Add a part")} — ${word(`sheet.${sec.key}`, lang)}`,
           onClick: () => p_add(w, sec.key) }, icon("plus", 14)) : null));
 
       // The Bible Study sits on its own row under the other living parts. In a
@@ -196,11 +197,11 @@ export function renderClm() {
         const cbs = tail && isCbsPart(tail);
         card.append(tail ? el("div", { class: `clm-band tail ${cbs ? "" : "no-reader"}` }, partRow(w, sec.key, last, tail, ++n, used, false))
           : el("div", { class: "clm-band tail no-reader" }));
-        if (cbs) card.append(labelLine(tc("reading"), readerCell(w, `sections.living.${last}`, used), "reader"));
+        if (cbs) card.append(labelLine(word("sheet.reading", clang), readerCell(w, `sections.living.${last}`, used), "reader"));
       }
     });
 
-    card.append(labelLine(tc("prayer"), personCell(w, "closingPrayer", "clm.prayer", "brother", {}), "last"));
+    card.append(labelLine(word("sheet.prayer", clang), personCell(w, "closingPrayer", "clm.prayer", "brother", {}), "last"));
     return card;
   }
 
@@ -345,7 +346,7 @@ export function renderClm() {
       ctx && { ...ctx, slot: "assistant" }));
     if (student && ndList(part).length) who.append(ndMarks(w, secKey, idx, part));
 
-    const unit = clang === "ta" ? "நிமி" : "min";
+    const unit = word("sheet.min", clang);
     const minPath = `${base}.min`;
     const minCell = editing && editing.weekId === w.id && editing.path === minPath
       ? el("span", { class: "min" }, minInput(w, minPath))
@@ -449,9 +450,9 @@ export function renderClm() {
 
   /* ---------- portion details (hover or tap the number) ---------- */
   function partKind(secKey, idx, part) {
-    if (secKey === "treasures") return idx === 2 ? L("பைபிள் வாசிப்பு", "Bible reading") : roleLabel(part.role || ["clm.treasures", "clm.gems"][idx] || "clm.treasures", lang);
-    if (secKey === "apply") return PORTION_NAMES[part.type] ? L(...PORTION_NAMES[part.type]) : L("மாணவர் பகுதி", "Student portion");
-    return isCbsPart(part) ? L("சபை பைபிள் படிப்பு", "Congregation Bible study") : L("பகுதி", "Part");
+    if (secKey === "treasures") return idx === 2 ? word("sheet.bible", lang) : roleLabel(part.role || ["clm.treasures", "clm.gems"][idx] || "clm.treasures", lang);
+    if (secKey === "apply") return PORTION_CODES.includes(part.type) ? word(`part.${part.type}`, lang) : L("மாணவர் பகுதி", "Student portion");
+    return isCbsPart(part) ? word("sheet.study", lang) : L("பகுதி", "Part");
   }
 
   function partDetails(btn, w, secKey, idx, part, no) {
@@ -483,7 +484,7 @@ export function renderClm() {
       const kind = partKind(secKey, idx, part);
       const title = el("div", { class: "pp-title" });
       // the heading already says what kind of part it is: don't print it twice
-      const plain = part.title && part.title === (secKey === "apply" ? PORTION_NAMES[part.type]?.[0] : kind);
+      const plain = part.title && [kind, ...(WORDS[`part.${part.type}`] || [])].includes(part.title);
       const show = () => title.replaceChildren(plain ? "" : el("h4", { class: "ta" }, part.title || L("தலைப்பு இல்லை", "No title yet")),
         canEdit ? el("button", { class: "link", type: "button", onClick: edit }, part.title ? L("தலைப்பைத் திருத்து", "Edit title") : L("தலைப்பைச் சேர்", "Add a title")) : "");
       const edit = () => {
@@ -497,7 +498,7 @@ export function renderClm() {
       };
       show();
       pop = el("div", { class: `part-pop ${sec.cls}`, role: "dialog", "aria-label": `${no}. ${kind}` },
-        el("header", {}, clmIcon(secKey, 20), el("span", {}, `${no}. ${kind}`), part.min ? el("span", { class: "pp-min" }, `${part.min} ${L("நிமி", "min")}`) : null),
+        el("header", {}, clmIcon(secKey, 20), el("span", {}, `${no}. ${kind}`), part.min ? el("span", { class: "pp-min" }, `${part.min} ${word("sheet.min", lang)}`) : null),
         el("div", { class: "pp-body" }, title, part.info ? el("p", { class: "pp-info ta" }, part.info) : null,
           el("dl", {}, person(secKey === "apply" ? L("மாணவர்", "Student") : isCbsPart(part) ? L("நடத்துபவர்", "Conductor") : L("நியமிக்கப்பட்டவர்", "Assigned to"), part.assignee, role, isVolunteer(part, "assignee")),
             person(t("assistant"), part.assistant, "clm.student", isVolunteer(part, "assistant")),
@@ -705,7 +706,7 @@ export function renderClm() {
     const notes = clmNotesList();
     if (!notes.length) return null;
     return el("div", { class: "clm-notes-view", ...editProps(openNotes) },
-      el("b", {}, clang === "ta" ? "குறிப்பு:" : "Note:"),
+      el("b", {}, word("sheet.note", clang)),
       el("ol", {}, notes.map((n) => el("li", {}, n))));
   }
 

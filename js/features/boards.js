@@ -14,7 +14,7 @@
 // }
 // ============================================================================
 import { store } from "../store.js";
-import { getContentLang } from "../i18n.js";
+import { getContentLang, word, customWord } from "../i18n.js";
 import { fmtDate } from "../state.js";
 import { renderRoleBoard, renderDateBoard, renderBoardCard, resolveTheme } from "./boardTemplate.js";
 
@@ -64,11 +64,13 @@ export function boardTheme(prefs = sheetPrefs()) {
 }
 
 // ---- shared helpers ---------------------------------------------------------
-// Raw publisher name (no prefix) in the requested language: English UI prefers
-// nameEn (falls back to name), Tamil UI prefers name (falls back to nameEn).
+// A publisher's name in the requested language, falling back to the other one. When
+// only one of the two was typed with "Br."/"Sr.", the other is shown with it too.
+const TITLE = /^(Br|Sr)\.\s*/;
 export function pubLabel(p, lang = getContentLang()) {
   if (!p) return "";
-  return (lang === "en" ? (p.nameEn || p.name) : (p.name || p.nameEn)) || "";
+  const raw = (lang === "en" ? (p.nameEn || p.name) : (p.name || p.nameEn)) || "", other = lang === "en" ? p.name : p.nameEn;
+  return raw && !TITLE.test(raw) && TITLE.test(other || "") ? TITLE.exec(other)[0].trim() + " " + raw : raw;
 }
 // Group name in the requested language, same nameEn/name preference.
 export function groupLabel(g, lang = getContentLang()) {
@@ -93,39 +95,39 @@ const guideline = (prefs, kind) => ((prefs.guidelines || {})[kind] || "").trim()
 // Labels default to the content language (so tables/boards render Tamil in mixed
 // mode). The editor modal passes the UI language so its field labels stay chrome.
 export function kindFields(kind, prefs = sheetPrefs(), fieldLang = getContentLang()) {
-  const L = (ta, en) => (fieldLang === "ta" ? ta : en);
+  const W = (id) => word(`${kind}.${id}`, fieldLang);
   switch (kind) {
     case "av": return [
-      { key: "mixer", icon: "mixer", label: L("ஆடியோ மிக்சர்", "Audio Mixer"), type: "person", role: "av.mixer" },
-      { key: "media", icon: "media", label: L("மீடியா & Zoom", "Media & Zoom"), type: "person", role: "av.media" },
-      { key: "micLeft", icon: "mic", label: L("மைக் - இடது / மேடை", "Mic - Left / Stage"), type: "person", role: "av.mic" },
-      { key: "micRight", icon: "mic", label: L("மைக் - வலது", "Mic - Right"), type: "person", role: "av.mic" },
+      { key: "mixer", icon: "mixer", label: W("mixer"), type: "person", role: "av.mixer" },
+      { key: "media", icon: "media", label: W("media"), type: "person", role: "av.media" },
+      { key: "micLeft", icon: "mic", label: W("micLeft"), type: "person", role: "av.mic" },
+      { key: "micRight", icon: "mic", label: W("micRight"), type: "person", role: "av.mic" },
     ];
     case "cleaning": {
       const f = prefs.cleaningFormat;
-      const partA = prefs.cleaningPartA || L("பெருக்குதல் & கழிவறை", "Brooming & Toilet");
-      const partB = prefs.cleaningPartB || L("துடைத்தல் & மேடை", "Mopping & Stage");
+      const partA = customWord("cleaning.partA", fieldLang) || prefs.cleaningPartA || W("partA");
+      const partB = customWord("cleaning.partB", fieldLang) || prefs.cleaningPartB || W("partB");
       const rows = f === "group" || f === "group-incharge"
-        ? [{ key: "partA", icon: "sparkle", label: L("குழு", "Group"), type: "group" }]
+        ? [{ key: "partA", icon: "sparkle", label: W("group"), type: "group" }]
         : [{ key: "partA", icon: "broom", label: partA, type: "group" },
            { key: "partB", icon: "droplet", label: partB, type: "group" }];
-      if (f.endsWith("incharge")) rows.push({ key: "incharge", icon: "chair", label: L("பொறுப்பாளர்", "In-charge"), type: "person", role: "cleaning.incharge" });
+      if (f.endsWith("incharge")) rows.push({ key: "incharge", icon: "chair", label: W("incharge"), type: "person", role: "cleaning.incharge" });
       return rows;
     }
     case "attendant": {
       const rows = [
-        { key: "hall", icon: "users", label: L("மண்டபம்", "Hall"), type: "person", role: "attendant.attendant" },
-        { key: "entrance", icon: "door", label: L("நுழைவாயில்", "Entrance"), type: "person", role: "attendant.attendant" },
+        { key: "hall", icon: "users", label: W("hall"), type: "person", role: "attendant.attendant" },
+        { key: "entrance", icon: "door", label: W("entrance"), type: "person", role: "attendant.attendant" },
       ];
-      if (prefs.attendantFormat === "3") rows.push({ key: "video", icon: "video", label: L("வீடியோ கான்ஃபரன்ஸ்", "Video Conferencing"), type: "person", role: "attendant.attendant" });
+      if (prefs.attendantFormat === "3") rows.push({ key: "video", icon: "video", label: W("video"), type: "person", role: "attendant.attendant" });
       return rows;
     }
     case "fsm": return [
-      { key: "time", icon: "clock", label: L("நேரம்", "Time"), type: "text" },
-      { key: "loc", icon: "pin", label: L("கூட்ட இடம்", "Meeting Location"), type: "text" },
+      { key: "time", icon: "clock", label: W("time"), type: "text" },
+      { key: "loc", icon: "pin", label: W("loc"), type: "text" },
       { key: "zoom", icon: "video", label: "Zoom", type: "check" },
-      { key: "field", icon: "home", label: L("வெளி ஊழியப் பகுதி", "Field Territory"), type: "text" },
-      { key: "conductor", icon: "chair", label: L("நடத்துபவர்", "Conductor"), type: "person", role: "fsm.conductor" },
+      { key: "field", icon: "home", label: W("field"), type: "text" },
+      { key: "conductor", icon: "chair", label: W("conductor"), type: "person", role: "fsm.conductor" },
     ];
   }
   return [];
@@ -138,13 +140,13 @@ export function kindMeetingDays(kind, prefs = sheetPrefs()) {
 }
 
 export const kindMeta = (kind, lng = getContentLang()) => {
-  const Lk = (ta, en) => (lng === "ta" ? ta : en);
+  const W = (k) => word(`${k}.heading`, lng);
   return {
-    av: { icon: "speaker", title: Lk("ஒலி / ஒளி அமைப்பு", "Audio / Video") },
-    cleaning: { icon: "sparkle", title: Lk("சுத்தம் செய்தல்", "Cleaning") },
-    attendant: { icon: "users", title: Lk("வரவேற்பாளர்", "Attendants") },
-    fsm: { icon: "home", title: Lk("வெளி ஊழியக் கூட்டம்", "Field service meeting") },
-    weekend: { icon: "tower", title: Lk("வார இறுதி கூட்டம்", "Weekend meeting") },
+    av: { icon: "speaker", title: W("av") },
+    cleaning: { icon: "sparkle", title: W("cleaning") },
+    attendant: { icon: "users", title: W("attendant") },
+    fsm: { icon: "home", title: W("fsm") },
+    weekend: { icon: "tower", title: W("weekend") },
   }[kind];
 };
 
@@ -178,17 +180,17 @@ export function roleBoardHtml(kind, records, { congName, month } = {}) {
 export function fsmBoardHtml(records, { congName, month } = {}) {
   const prefs = sheetPrefs();
   const clang = contentLangFor("fsm");
-  const Lc = (ta, en) => (clang === "ta" ? ta : en);
+  const W = (id) => word(id, clang);
   const meta = kindMeta("fsm", clang);
   const recs = [...records].sort((a, b) => (a.date || "").localeCompare(b.date || ""));
   return renderDateBoard({
     kind: "fsm", theme: boardTheme(prefs), lang: clang,
     title: meta.title, icon: meta.icon, congName, month, dateWidth: 112,
     columns: [
-      { key: "time", icon: "clock", label: Lc("நேரம்", "Time"), width: 140 },
-      { key: "loc", icon: "pin", label: Lc("கூட்ட இடம்", "Meeting Location"), align: "left" },
-      { key: "field", icon: "home", label: Lc("வெளி ஊழியப் பகுதி", "Field Territory"), align: "left" },
-      { key: "conductor", icon: "chair", label: Lc("நடத்துபவர்", "Conductor"), width: 180 },
+      { key: "time", icon: "clock", label: W("fsm.time"), width: 140 },
+      { key: "loc", icon: "pin", label: W("fsm.loc"), align: "left" },
+      { key: "field", icon: "home", label: W("fsm.field"), align: "left" },
+      { key: "conductor", icon: "chair", label: W("fsm.conductor"), width: 180 },
     ],
     rows: recs.map((r) => ({ date: dateObj(r.date, clang), cells: {
       time: r.time || "", loc: { text: r.loc || "", hint: r.zoom ? "+ Zoom" : "" },
@@ -208,7 +210,7 @@ export function fsmBoardHtml(records, { congName, month } = {}) {
 export function weekendBoardHtml(records, { congName, month, notes, landscape = true } = {}) {
   const prefs = sheetPrefs();
   const clang = contentLangFor("weekend");
-  const Lc = (ta, en) => (clang === "ta" ? ta : en);
+  const W = (id) => word(id, clang);
   const meta = kindMeta("weekend", clang);
   const recs = [...records].sort((a, b) => (a.date || "").localeCompare(b.date || ""));
   // a full quarter gives the talk titles more room so they take fewer lines
@@ -221,11 +223,11 @@ export function weekendBoardHtml(records, { congName, month, notes, landscape = 
     // after the 22px .dl indent, so date labels never wrap either
     dateWidth: landscape ? (recs.length > 9 ? 118 : 126) : 72,
     columns: [
-      { key: "chair", icon: "chair", label: Lc("சேர்மன்", "Chairman"), width: personW },
-      { key: "talk", icon: "talk", label: Lc("பொது பேச்சு", "Public Talk"), align: "left" },
-      { key: "speaker", icon: "mic", label: Lc("பேச்சாளர்", "Speaker"), width: landscape && recs.length > 9 ? 180 : personW, align: "left" },
-      { key: "cond", icon: "book", label: Lc("காவற்கோபுரம்", "Watchtower"), width: personW },
-      { key: "reader", icon: "reader", label: Lc("வாசிப்பு", "Reader"), width: personW },
+      { key: "chair", icon: "chair", label: W("weekend.chairman"), width: personW },
+      { key: "talk", icon: "talk", label: W("weekend.talk"), align: "left" },
+      { key: "speaker", icon: "mic", label: W("weekend.speaker"), width: landscape && recs.length > 9 ? 180 : personW, align: "left" },
+      { key: "cond", icon: "book", label: W("weekend.watchtower"), width: personW },
+      { key: "reader", icon: "reader", label: W("weekend.reader"), width: personW },
     ],
     rows: recs.filter((w) => !isOff(w)).map((w) => isInfo(w) ? { date: dateObj(w.date, clang), span: w.info } : ({ date: dateObj(w.date, clang), cells: {
       chair: displayName(w.chairman, undefined, clang),
@@ -241,7 +243,7 @@ export function weekendBoardHtml(records, { congName, month, notes, landscape = 
 export function weeklyCardHtml(kind, rec) {
   const prefs = sheetPrefs();
   const clang = contentLangFor(kind);
-  const Lc = (ta, en) => (clang === "ta" ? ta : en);
+  const W = (id) => word(id, clang);
   const meta = kindMeta(kind, clang);
   const dateField = kind === "cleaning" ? "weekOf" : "date";
   let fields;
@@ -249,11 +251,11 @@ export function weeklyCardHtml(kind, rec) {
     fields = [{ value: rec.info, wide: true }];
   } else if (kind === "weekend") {
     fields = [
-      { icon: "chair", label: Lc("சேர்மன்", "Chairman"), value: displayName(rec.chairman, undefined, clang) },
-      { icon: "talk", label: Lc("பொது பேச்சு", "Public Talk"), value: `${rec.talk?.number ? rec.talk.number + ". " : ""}${rec.talk?.theme || ""}` },
-      { icon: "mic", label: Lc("பேச்சாளர்", "Speaker"), value: displayName(rec.talk?.speaker, undefined, clang) + (rec.talk?.speakerCong ? ` (${rec.talk.speakerCong})` : "") },
-      { icon: "book", label: Lc("காவற்கோபுரம்", "Watchtower"), value: displayName(rec.wt?.conductor, undefined, clang) },
-      { icon: "reader", label: Lc("வாசிப்பு", "Reader"), value: displayName(rec.wt?.reader, undefined, clang) },
+      { icon: "chair", label: W("weekend.chairman"), value: displayName(rec.chairman, undefined, clang) },
+      { icon: "talk", label: W("weekend.talk"), value: `${rec.talk?.number ? rec.talk.number + ". " : ""}${rec.talk?.theme || ""}` },
+      { icon: "mic", label: W("weekend.speaker"), value: displayName(rec.talk?.speaker, undefined, clang) + (rec.talk?.speakerCong ? ` (${rec.talk.speakerCong})` : "") },
+      { icon: "book", label: W("weekend.watchtower"), value: displayName(rec.wt?.conductor, undefined, clang) },
+      { icon: "reader", label: W("weekend.reader"), value: displayName(rec.wt?.reader, undefined, clang) },
     ];
   } else if (kind === "fsm") {
     fields = kindFields("fsm", prefs, clang).filter((f) => f.type !== "check")

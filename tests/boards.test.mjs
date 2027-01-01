@@ -153,7 +153,7 @@ test("langOverrides: one schedule renders English while others stay Tamil (app=t
   // weekend override → English title + column labels + English publisher name
   assert.ok(wknd.includes("Weekend meeting"));
   assert.ok(wknd.includes("Chairman"));
-  assert.ok(wknd.includes("Public Talk"));
+  assert.ok(wknd.includes("Public talk"));
   assert.ok(wknd.includes("Br. Jeyanth"));   // p1 nameEn under en
   // a non-overridden schedule keeps the Tamil app content language
   const av = roleBoardHtml("av", [{ date: "2026-05-06", mixer: "p1", media: "p2", micLeft: "p1", micRight: "p2" }], {});

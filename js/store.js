@@ -5,6 +5,7 @@
 // ============================================================================
 import { api, ApiError, setApiSession } from "./api.js";
 import { KINDS } from "./config.js";
+import { setTexts } from "./i18n.js";
 import { mergeDoc } from "./features/mergeDoc.js";
 
 const DEFAULTS = { meta: () => ({}), _arr: () => [] };
@@ -104,6 +105,7 @@ class Store {
       const cached = this._readCache(kind);
       this.docs[kind] = cached != null ? cached : defaultFor(kind);
     }
+    setTexts(this.docs.meta && this.docs.meta.texts);
     try {
       const all = await api.getAllData(this.congId);
       for (const kind of KINDS) {
@@ -117,6 +119,7 @@ class Store {
           this._queueSave(kind, merged);
         } else if (all && kind in all) { this.docs[kind] = all[kind]; this._writeCache(kind, all[kind]); }
       }
+      setTexts(this.docs.meta && this.docs.meta.texts);
       this._setSync(this._pending.size ? "saving" : "online");
     } catch (e) {
       this._setSync(e.status === 0 ? "offline" : "error");
@@ -129,6 +132,7 @@ class Store {
   set(kind, doc) {
     this._setDirty(kind, this.get(kind));   // remember the pre-edit copy (first edit only)
     this.docs[kind] = doc;
+    if (kind === "meta") setTexts(doc && doc.texts);
     this._writeCache(kind, doc);
     this._emit();
     this._queueSave(kind, doc);
@@ -173,8 +177,10 @@ class Store {
 
   /* ---- permissions ---------------------------------------------------- */
   isOwner() { return this.congregation && this.email === (this.congregation.ownerEmail || "").toLowerCase(); }
+  // The owner, or a member with the admin role: everything except the owner's own access.
+  isAdmin() { return !!(this.isOwner() || (this.permissions && this.permissions.admin === true)); }
   can(area, action = "view") {
-    if (this.isOwner()) return true;
+    if (this.isAdmin()) return true;
     const p = this.permissions[area];
     return !!(p && p[action]);
   }
@@ -183,15 +189,16 @@ class Store {
     return this.can(kind, "view");
   }
   canEditKind(kind) {
-    if (this.isOwner()) return true;
-    if (["publishers", "groups", "meta"].includes(kind)) return Object.values(this.permissions).some((p) => p && p.edit);
+    if (this.isAdmin()) return true;
+    if (kind === "meta") return false;      // settings and wording
+    if (["publishers", "groups"].includes(kind)) return Object.values(this.permissions).some((p) => p && p.edit);
     return this.can(kind, "edit");
   }
   // "Read" = at-least-view access to a kind's data. The owner reads everything;
   // publishers/groups/meta are shared reference data everyone reads; otherwise the
   // member must have an access entry granting view (edit implies view) on that area.
   canReadKind(kind) {
-    if (this.isOwner()) return true;
+    if (this.isAdmin()) return true;
     if (["publishers", "groups", "meta"].includes(kind)) return true;
     const p = this.permissions[kind];
     return !!(p && (p.view || p.edit));

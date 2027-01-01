@@ -7,7 +7,7 @@ import { KINDS } from "../config.js";
 import { getLang, getStoredLang, setLang, t } from "../i18n.js";
 import { el, icon, toast, confirmDialog, seg } from "../ui.js";
 import { THEMES } from "../features/boardTemplate.js";
-import { sheetPrefs, kindFields } from "../features/boards.js";
+import { sheetPrefs } from "../features/boards.js";
 import { SCHEDULES, tile } from "../features/kinds.js";
 import { S, weekdayName, todayIso } from "../state.js";
 
@@ -60,6 +60,10 @@ export function renderSettings() {
       L("Mixed: ஆங்கில ஆப், தமிழ் அட்டவணைகள்", "Mixed is an English app with Tamil schedules")),
     row(L("தோற்றம்", "Appearance"), seg([["light", L("வெளிச்சம்", "Light")], ["dark", L("இருள்", "Dark")], ["auto", L("சாதனம் போல", "Match device")]], themeMode, setTheme, { label: t("theme") })));
 
+  /* ---- wording ---- */
+  const wording = off ? null : section(t("texts"), row(L("தலைப்புகள், பெயர்கள், பொத்தான்கள்", "Headings, labels and buttons"),
+    el("button", { class: "btn", type: "button", onClick: () => S.go("texts") }, icon("pencil", 16), t("change")), L("தமிழிலும் ஆங்கிலத்திலும் நீங்களே மாற்றலாம்", "Change them yourself, in Tamil and English")));
+
   /* ---- meetings ---- */
   const meetings = section(L("கூட்ட நாட்கள்", "Meeting days"),
     row(t("clm"), select(String(prefs.midweekDay), days([1, 2, 3, 4, 5]), (v) => savePrefs({ midweekDay: Number(v) }), t("clm"))),
@@ -67,14 +71,10 @@ export function renderSettings() {
     row(t("fsm"), select(String(prefs.fsmDay), days([1, 2, 3, 4, 5, 6, 0]), (v) => savePrefs({ fsmDay: Number(v) }), t("fsm"))));
 
   /* ---- schedule formats ---- */
-  const parts = prefs.cleaningFormat.startsWith("parts");
-  const partName = (key) => kindFields("cleaning", { ...prefs, cleaningPartA: "", cleaningPartB: "" }, lang).find((x) => x.key === key)?.label || "";
   const formats = section(L("அட்டவணை வடிவம்", "Schedule layout"),
     row(t("cleaning"), select(prefs.cleaningFormat, [
       ["group", L("ஒரு குழு", "One group")], ["group-incharge", L("ஒரு குழு, பொறுப்பாளர்", "One group and in-charge")],
       ["parts", L("இரண்டு வேலைகள்", "Two jobs")], ["parts-incharge", L("இரண்டு வேலைகள், பொறுப்பாளர்", "Two jobs and in-charge")]], (v) => savePrefs({ cleaningFormat: v }), t("cleaning"))),
-    parts ? row(L("முதல் வேலை", "First job"), text(prefs.cleaningPartA, partName("partA"), (v) => savePrefs({ cleaningPartA: v || undefined }), L("முதல் வேலை", "First job"))) : null,
-    parts ? row(L("இரண்டாம் வேலை", "Second job"), text(prefs.cleaningPartB, partName("partB"), (v) => savePrefs({ cleaningPartB: v || undefined }), L("இரண்டாம் வேலை", "Second job"))) : null,
     row(t("attendant"), select(prefs.attendantFormat, [["2", L("மண்டபம், நுழைவாயில்", "Hall and entrance")], ["3", L("மண்டபம், நுழைவாயில், வீடியோ", "Hall, entrance and video")]], (v) => savePrefs({ attendantFormat: v }), t("attendant"))),
     row(t("weekend"), select(String(prefs.weekendExportMonths), [["1", L("1 மாதம்", "1 month")], ["2", L("2 மாதங்கள்", "2 months")], ["3", L("3 மாதங்கள்", "3 months")]], (v) => savePrefs({ weekendExportMonths: Number(v) }), t("weekend")),
       L("ஒரே பட்டியலில் காட்டப்படும் மாதங்கள்", "Months shown in one list")));
@@ -98,8 +98,8 @@ export function renderSettings() {
     row(L("எல்லாவற்றையும் பதிவிறக்கு", "Download everything"), el("button", { class: "btn", type: "button", onClick: doExport }, icon("download", 16), L("பதிவிறக்கு", "Download")), L("அட்டவணைகளும் பெயர்களும் ஒரே கோப்பில்", "All schedules and names in one file")),
     store.isOwner() ? row(L("கோப்பிலிருந்து மீட்டெடு", "Restore from a file"), el("span", {}, el("button", { class: "btn", type: "button", onClick: () => file.click() }, L("கோப்பைத் தேர்ந்தெடு", "Choose file")), file), L("இப்போதுள்ள அட்டவணைகளை மாற்றிவிடும்", "Replaces the schedules you have now")) : null);
 
-  return el("div", { class: "view settings" }, off ? el("p", { class: "status" }, L("மாற்ற அனுமதி இல்லை; பார்க்க மட்டும்.", "You can view these but not change them.")) : null,
-    el("div", { class: "set-cols" }, el("div", {}, cong, meetings, formats), el("div", {}, device, colours, langs, backup)));
+  return el("div", { class: "view settings" }, off ? el("p", { class: "status" }, L("இவற்றை உரிமையாளரும் நிர்வாகிகளும் மட்டுமே மாற்ற முடியும். மொழியும் தோற்றமும் உங்கள் விருப்பம்.", "Only the owner and admins can change these. Language and appearance are yours to set.")) : null,
+    el("div", { class: "set-cols" }, el("div", {}, cong, wording, meetings, formats), el("div", {}, device, colours, langs, backup)));
 
   function doExport() {
     const data = {}; KINDS.forEach((k) => (data[k] = store.get(k)));

@@ -4,7 +4,7 @@
 import { store } from "./store.js";
 import { onSessionEnded } from "./api.js";
 import { S, shiftMonth, monthName } from "./state.js";
-import { t, getLang, getStoredLang, setLang } from "./i18n.js";
+import { t, getLang, getStoredLang, setLang, customWord } from "./i18n.js";
 import { el, mount, icon, menu, seg } from "./ui.js";
 import { tile, kindColor } from "./features/kinds.js";
 import { logo } from "./features/logo.js";
@@ -18,6 +18,7 @@ import { renderPublishers } from "./views/publishers.js";
 import { renderGroups } from "./views/groups.js";
 import { renderAccess } from "./views/access.js";
 import { renderSettings } from "./views/settings.js";
+import { renderTexts } from "./views/texts.js";
 import { makeRoster } from "./views/roster.js";
 import { renderWeekend } from "./views/weekend.js";
 import { renderPortions } from "./views/portions.js";
@@ -61,9 +62,9 @@ const NAV = [
   { items: [{ name: "dashboard", kind: null }] },
   { group: "schedules", items: ["clm", "weekend", "av", "cleaning", "fsm", "attendant"].map((k) => ({ name: k, kind: k })) },
   { group: "people", items: [{ name: "publishers", kind: "publishers" }, { name: "groups", kind: "groups" }, { name: "portions", kind: null }] },
-  { group: "admin", items: [{ name: "access", kind: null, ownerOnly: true }, { name: "settings", kind: null }] },
+  { group: "admin", items: [{ name: "access", kind: null, adminOnly: true }, { name: "texts", kind: null, adminOnly: true }, { name: "settings", kind: null }] },
 ];
-const canOpen = (it) => !(it.ownerOnly && !store.isOwner()) && !(it.kind && !store.canViewKind(it.kind));
+const canOpen = (it) => !(it.adminOnly && !store.isAdmin()) && !(it.kind && !store.canViewKind(it.kind));
 const navItems = () => NAV.flatMap((s) => s.items);
 
 /* ---- routes ------------------------------------------------------------- */
@@ -79,6 +80,7 @@ const ROUTES = {
   groups: renderGroups,
   portions: renderPortions,
   access: renderAccess,
+  texts: renderTexts,
   settings: renderSettings,
 };
 const router = new Router(ROUTES, "dashboard");
@@ -192,7 +194,12 @@ function renderShell() {
 
   S.go = (name) => router.go(name);
   S.refresh = () => renderView(router.current());
-  store.subscribe(() => renderView(router.current()));
+  let wording = JSON.stringify((store.get("meta") || {}).texts || {});
+  store.subscribe(() => {
+    const now = JSON.stringify((store.get("meta") || {}).texts || {});
+    if (now !== wording) { wording = now; buildSidebar(); buildTabs(); }      // the menu's own words may have changed
+    renderView(router.current());
+  });
   store.onSync(updateSync);
 
   router.onChange((name) => { renderView(name); toggleSidebar(false); });
@@ -234,7 +241,7 @@ function buildSidebar() {
 function buildTabs() {
   const short = getLang() === "ta" ? { clm: "வார நடு", weekend: "வார இறுதி", fsm: "ஊழியம்" } : { clm: "Midweek", weekend: "Weekend", av: "A/V", fsm: "Service" };
   const pick = ["dashboard", "clm", "weekend", "av", "fsm", "publishers"].map((n) => navItems().find((i) => i.name === n)).filter(canOpen).slice(0, 4);
-  mount(els.tabs, pick.map((it) => { const a = el("a", { href: `#/${it.name}`, dataset: { route: it.name } }, tile(it.name, 28), el("span", {}, short[it.name] || t(it.name))); return a; }),
+  mount(els.tabs, pick.map((it) => { const a = el("a", { href: `#/${it.name}`, dataset: { route: it.name } }, tile(it.name, 28), el("span", {}, customWord(`t.${it.name}`, getLang()) || short[it.name] || t(it.name))); return a; }),
     el("button", { type: "button", "aria-controls": "sidebar", onClick: () => toggleSidebar() }, tile("more", 28), el("span", {}, t("more"))));
 }
 
@@ -359,7 +366,7 @@ function newCongregation() {
 }
 function openUserMenu(anchor) {
   menu(anchor, [
-    { heading: store.email }, store.isOwner() ? { heading: t("owner") } : null,
+    { heading: store.email }, store.isAdmin() ? { heading: t(store.isOwner() ? "owner" : "adminRole") } : null,
     { label: t("settings"), icon: "settings", onClick: () => router.go("settings") },
     "-",
     { label: t("signOut"), icon: "logout", onClick: signOut },
