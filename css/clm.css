@@ -188,3 +188,4 @@ button.no:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px
 .part-pop dl:empty { display: none; }
 .part-pop dt { color: var(--text-3); font-size: var(--fs-sm); line-height: 1.5; } .part-pop dd { margin: 0; font-weight: 600; }
 .part-pop dd small { display: block; font-weight: 400; font-size: var(--fs-sm); color: var(--text-3); }
+.part-pop .pp-info { margin: 2px 0 0; color: var(--text-2); font-size: var(--fs-sm); }

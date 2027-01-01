@@ -191,7 +191,7 @@ export function spreadDistinct(hexes) {
 
 // ----------------------------------------------------------------------------
 // 4. sampleImageColor(url, fetchBlob) — async, BROWSER-ONLY (not unit-tested).
-// fetchBlob(url) is injected (the caller passes one backed by api.wolImage so the
+// fetchBlob(url) is injected (the caller passes one that reads the stored picture, so the
 // blob is same-origin and the canvas is not CORS-tainted). Loads the blob, draws
 // it downscaled to ~24x24, reads the pixels, and runs dominantColor → toPastel.
 // Returns the pastel hex, or null on ANY failure. Dependency-free + defensive.

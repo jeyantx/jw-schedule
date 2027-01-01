@@ -11,7 +11,7 @@ import { statusText } from "./status.js";
 import { S, inMonth, monthName, fmtDate, monthDates } from "../state.js";
 import { kindMeetingDays, pubLabel, contentLangFor, congLabel, monthStatus } from "../features/boards.js";
 import { missingSince, recentRepeats, statsFor, collectAssignments } from "../features/intelligence.js";
-import { fetchWeekImages, matchWeekImage, fetchMonthPrograms, fetchWeekProgram, matchWeek, pendingWeekDates, workbookMonthPath } from "../features/wol.js";
+import { programmesFor, newWeek, completeWeek, pendingWeekDates, workbookPageUrl } from "../features/workbook.js";
 import { buildClmHtml, buildClmWeekHtml, clmTitle } from "../features/clmSheet.js";
 import { DAY_TINTS } from "../features/clmTemplate.js";
 import { toPastel, spreadDistinct, sampleImageColor, hexToRgb, hslToHex } from "../features/weekTint.js";
@@ -24,45 +24,13 @@ let editing = null; // { weekId, path, type }
 // BUG 6: one auto-fill at a time. Module-level so the flag survives re-renders;
 // the auto-fill buttons render disabled and the actions no-op while it is set.
 let autofillRunning = false;
-// BUG 9: the remote PDF/image renderer can't hotlink wol thumbnails, so at export
-// each week's wol image is fetched through the proxy and embedded as a data: URI.
-// Cached per session (keyed by the wol URL) so repeat exports don't re-fetch.
-const _imgUriCache = new Map(); // wol image URL -> Promise<dataUri | "">
-function wolImageDataUri(url) {
-  if (!url) return Promise.resolve("");
-  if (_imgUriCache.has(url)) return _imgUriCache.get(url);
-  const p = api.wolImage(url)
-    .then((blob) => new Promise((resolve) => {
-      // A blocked lookup comes back empty or as a web page; printing that would
-      // leave a broken-picture icon on the sheet.
-      if (!blob.size || !/^image\//.test(blob.type)) return resolve("");
-      const fr = new FileReader();
-      fr.onload = () => resolve(String(fr.result || ""));
-      fr.onerror = () => resolve("");
-      fr.readAsDataURL(blob);
-    }))
-    .catch(() => "");   // fetch failed → "" → template renders no image cell content
-  _imgUriCache.set(url, p);
-  p.then((uri) => { if (!uri) _imgUriCache.delete(url); });   // try again next time
-  return p;
-}
-// Same session cache as export (data URI) reused as a Blob for canvas colour
-// sampling, so recommending a tint never triggers a second proxy round-trip for
-// an image the export already fetched. Fetching a data: URI is local (no network).
-async function wolImageBlobCached(url) {
-  const uri = await wolImageDataUri(url);
-  if (!uri) return null;
-  return (await fetch(uri)).blob();
-}
-// Return clones of the weeks with each wol image URL swapped for an embedded data
-// URI (or removed on failure — the frozen template renders nothing for a falsy image).
-async function embedWeekImages(weeks) {
-  return Promise.all((weeks || []).map(async (w) => {
-    if (!w.image) return w;
-    const uri = await wolImageDataUri(w.image);
-    return { ...w, image: uri || undefined };
-  }));
-}
+// Week pictures are kept inside the week itself (a small data: URI), so they can be
+// printed and sampled for colour without fetching anything.
+const isStored = (src) => /^data:image\//.test(src || "");
+const storedPicture = async (src) => (isStored(src) ? (await fetch(src)).blob() : null);
+// Older weeks link to a picture on another site; the printer can't load those, and
+// a broken-picture icon is worse than none.
+const printable = (weeks) => (weeks || []).map((w) => (w.image && !isStored(w.image) ? { ...w, image: undefined } : w));
 // Ministry-portion type codes (apply section) — feed the Student Portions matrix.
 export const PORTION_TYPES = Object.keys(PORTION_NAMES);
 
@@ -122,11 +90,11 @@ export function renderClm() {
   /* -- toolbar: the everyday actions as buttons, the rest under "More" -- */
   const addBtn = el("button", { class: "btn", onClick: () => chooseAdd(defaultDate()) }, icon("plus", 16), t("addWeek"));
   const helperBtn = el("button", { class: "btn", onClick: openHelper }, icon("userCheck", 16), t("helper"));
-  const autoBtn = el("button", { class: "btn", disabled: autofillRunning, onClick: autoFillMonth }, icon("wand", 16), t("autoFillMonth"));
+  const autoBtn = el("button", { class: "btn", disabled: autofillRunning, onClick: () => fillMonth() }, icon("wand", 16), L("பயிற்சிப் புத்தகத்திலிருந்து நிரப்பு", "Fill from workbook"));
   const pdfBtn = el("button", { class: "btn btn-primary", onClick: doExport }, icon("share", 16), lang === "ta" ? "ஏற்றுமதி" : "Export");
   const moreBtn = el("button", { class: "btn btn-icon", title: t("more"), "aria-label": t("more"), onClick: () => menu(moreBtn, [
     { label: t("duplicate"), icon: "copy", onClick: duplicateLast },
-    weeks.length && { label: L("வாரப் படங்களை ஏற்று", "Load week pictures"), icon: "image", onClick: loadImages },
+    { label: L("பயிற்சிப் புத்தகத்திலிருந்து நிரப்பு", "Fill from workbook"), icon: "wand", disabled: autofillRunning, onClick: () => fillMonth() },
     weeks.length && { label: L("மாதம் வண்ணமிடு", "Colour the month"), icon: "palette", disabled: autofillRunning, onClick: autoColorMonth },
     "-",
     { label: L("குறிப்புகளைத் திருத்து", "Edit notes"), icon: "pencil", onClick: openNotes },
@@ -299,10 +267,8 @@ export function renderClm() {
       onClick: () => p_insert(w, secKey, idx) }, el("span", { class: "clm-insert-btn" }, icon("plus", 12)));
   }
 
-  // No per-week doc URL is stored, so this opens the workbook MONTH page.
-  function openWol(date) {
-    window.open(`https://wol.jw.org/${workbookMonthPath(new Date((date || firstOfMonthIso()) + "T00:00:00"), "en")}`, "_blank", "noopener");
-  }
+  // The workbook page for that month, in the person's own browser.
+  function openWol(date) { window.open(workbookPageUrl(date || firstOfMonthIso()), "_blank", "noopener"); }
 
   function weekDateMenu(w) {
     const dateInp = el("input", { class: "input", type: "date", value: w.date || "" });
@@ -353,7 +319,7 @@ export function renderClm() {
       onClick: async () => {
         recBtn.disabled = true; const orig = recBtn.textContent;
         recBtn.textContent = L("மாதிரி எடுக்கிறது…", "Sampling…");
-        const hex = await sampleImageColor(w.image, wolImageBlobCached);
+        const hex = await sampleImageColor(w.image, storedPicture);
         if (hex) apply(hex);
         else { toast(L("படத்திலிருந்து வண்ணம் எடுக்க முடியவில்லை", "Couldn't read a color from the image"), "danger");
           recBtn.disabled = false; recBtn.textContent = orig; }
@@ -532,7 +498,7 @@ export function renderClm() {
       show();
       pop = el("div", { class: `part-pop ${sec.cls}`, role: "dialog", "aria-label": `${no}. ${kind}` },
         el("header", {}, clmIcon(secKey, 20), el("span", {}, `${no}. ${kind}`), part.min ? el("span", { class: "pp-min" }, `${part.min} ${L("நிமி", "min")}`) : null),
-        el("div", { class: "pp-body" }, title,
+        el("div", { class: "pp-body" }, title, part.info ? el("p", { class: "pp-info ta" }, part.info) : null,
           el("dl", {}, person(secKey === "apply" ? L("மாணவர்", "Student") : isCbsPart(part) ? L("நடத்துபவர்", "Conductor") : L("நியமிக்கப்பட்டவர்", "Assigned to"), part.assignee, role, isVolunteer(part, "assignee")),
             person(t("assistant"), part.assistant, "clm.student", isVolunteer(part, "assistant")),
             person(t("reader"), typeof part.reader === "string" ? part.reader : null, "clm.cbs.reader"),
@@ -699,14 +665,14 @@ export function renderClm() {
 
   function doExport() {
     exportMenu({
-      getHtml: async () => buildClmHtml(await embedWeekImages(weeks), { congName: congLabel(clang), month: S.month, lang: clang, name: pubName, pubs, ...(await clmPrefs()) }),
+      getHtml: async () => buildClmHtml(printable(weeks), { congName: congLabel(clang), month: S.month, lang: clang, name: pubName, pubs, ...(await clmPrefs()) }),
       filename: `clm-${monthName(S.month, "en").replace(" ", "-").toLowerCase()}`,
       landscape: true, contentWidth: clmSheetWidth, title: `${t("clm")} — ${monthName(S.month, lang)}`,
     });
   }
   function doExportWeek(w) {
     exportMenu({
-      getHtml: async () => buildClmWeekHtml((await embedWeekImages([w]))[0], { lang: clang, name: pubName, pubs, ...(await clmPrefs()) }),
+      getHtml: async () => buildClmWeekHtml(printable([w])[0], { lang: clang, name: pubName, pubs, ...(await clmPrefs()) }),
       filename: `clm-week-${w.date}`,
       landscape: false, contentWidth: clmSheetWidth, title: `${t("clm")} — ${fmtDate(w.date, lang)}`,
     });
@@ -811,28 +777,8 @@ export function renderClm() {
       section(L("ஜோடி வரலாறு", "Pair history"), [pairCombo, pairBox])) });
   }
 
-  /* ---------- wol weekly thumbnails ---------- */
-  async function loadImages() {
-    try {
-      toast(lang === "ta" ? "படங்கள் ஏற்றப்படுகிறது…" : "Loading images…");
-      const wolWeeks = await fetchWeekImages(S.month, "en");
-      let count = 0;
-      // re-read saved weeks fresh each commit (commit mutates the store doc)
-      for (const w of store.get("clm").filter((x) => inMonth(x.date))) {
-        const img = matchWeekImage(wolWeeks, w.date);
-        if (img) { const next = clone(w); next.image = img; commit(next); count++; }
-      }
-      toast(count
-        ? (lang === "ta" ? `${count} படங்கள் சேர்க்கப்பட்டன` : `${count} images added`)
-        : (lang === "ta" ? "பொருந்தும் படங்கள் இல்லை" : "No matching images"), count ? "ok" : "danger");
-    } catch (e) {
-      toast((lang === "ta" ? "படங்கள் ஏற்ற முடியவில்லை: " : "Could not load images: ") + (e.message || ""), "danger");
-    }
-  }
-
-  /* ---------- intelligent pre-fill from wol.jw.org ---------- */
-  // Chooser: every "add week" entry point (button, ghost card) offers Manual
-  // (blank week, the old behaviour) or Auto-fill (parse the wol program).
+  /* ---------- filling from the Meeting Workbook ---------- */
+  // Every way of adding a week offers a blank one or the workbook's programme.
   function chooseAdd(date) {
     const dateInp = el("input", { class: "input", type: "date", value: date });
     const go = (fn) => (c) => {
@@ -847,110 +793,56 @@ export function renderClm() {
       body: el("div", { class: "col", style: { gap: "14px" } },
         el("div", { class: "field" }, el("label", {}, t("date")), dateInp),
         el("p", { class: "hint", style: { fontSize: "var(--fs-sm)" } },
-          L("தானியங்கி: பகுதிகள், நேரம், படம் ஆகியவற்றை wol.jw.org இலிருந்து எடுக்கும். கைமுறை: காலி வாரம்.",
-            "Auto-fill takes the parts, times and picture from wol.jw.org. Manual starts a blank week."))),
+          L("பயிற்சிப் புத்தகத்திலிருந்து: பகுதிகள், தலைப்புகள், நேரம், படம் தானாக வரும். பெயர்களை நீங்கள் சேர்ப்பீர்கள்.",
+            "From the workbook: the parts, titles, times and picture are filled in. You add the names."))),
       actions: [
-        { label: t("manual"), onClick: go((d) => { commit(blankWeek(d)); toast(t("saved"), "ok"); }) },
-        { label: t("autoFill"), class: "btn-primary", onClick: go(autoFillWeek) },
+        { label: L("காலி வாரம்", "Blank week"), onClick: go((d) => { commit(blankWeek(d)); toast(t("saved"), "ok"); }) },
+        { label: L("பயிற்சிப் புத்தகத்திலிருந்து", "From the workbook"), class: "btn-primary", onClick: go((d) => fillMonth([d])) },
       ],
     });
   }
 
-  // Build the app's week record from a parsed wol program. Names/assignees stay
-  // empty; durations, part types, titles, CBS flag + week image are prefilled.
-  function weekFromProgram(date, program, image) {
-    const treasures = program.treasures.map((p) => ({
-      min: p.min || undefined, title: p.title || undefined, gender: "brother",
-      role: p.kind === "gems" ? "clm.gems" : p.kind === "reading" ? "clm.student" : "clm.treasures",
-    }));
-    const apply = program.apply.map((p) => ({ min: p.min || undefined, role: "clm.student", type: p.type || null }));
-    const living = program.living.map((p) => p.cbs
-      // reader:true is the CBS sentinel (clm.js/clmSheet.js) → keeps the part CBS
-      // and shows the "+ Reader" affordance even with no reader assigned yet.
-      ? { min: p.min || 30, title: p.title || undefined, role: "clm.cbs.conductor", gender: "brother", cbs: true, reader: true }
-      : { min: p.min || undefined, title: p.title || undefined, role: "clm.living", gender: "brother" });
-    return { id: uid("w"), date, chairman: null, openingPrayer: null, closingPrayer: null,
-      image: image || undefined, sections: { treasures, apply, living } };
-  }
-
-  // Resolve ONE date against pre-fetched month weeks → {status, week?, msg}.
-  // status: "ok" (week built), "skip" (memorial / unpublished / unparseable).
-  async function planWeek(date, weeks, hasMemorial) {
-    const hit = matchWeek(weeks, date);
-    if (!hit) return { status: "skip", msg: hasMemorial
-      ? L("நினைவு ஆசரிப்பு வாரம் — நடு வார கூட்டம் இல்லை", "Memorial week — no midweek meeting")
-      : L("இந்த வாரத்திற்கு நிரல் கிடைக்கவில்லை (இன்னும் வெளியிடப்படவில்லை)", "No program for this week (not published yet)") };
-    // Titles prefill in the schedule-content language (mixed mode → Tamil);
-    // fetchWeekProgram falls back to English when the ta edition is missing.
-    const { program } = await fetchWeekProgram(hit.docPath, clang);
-    // Guard against a partially-published / non-meeting page: never write a
-    // malformed week — require all three sections to have parsed at least once.
-    if (!program || !program.treasures.length || !program.apply.length || !program.living.length)
-      return { status: "skip", msg: L("இந்த வாரத்தைப் பகுப்பாய்வு செய்ய முடியவில்லை — தவிர்க்கப்பட்டது", "Couldn't read this week's program — skipped") };
-    return { status: "ok", week: weekFromProgram(date, program, hit.img) };
-  }
-
-  async function autoFillWeek(date) {
+  // Add the month's missing weeks and complete the ones already there (titles,
+  // types, times, pictures). Names and anything typed by hand are never changed.
+  // With `only`, just those dates.
+  async function fillMonth(only = null) {
     if (autofillRunning) return toast(L("ஏற்கனவே இயங்குகிறது", "Already running"), "danger");
-    if (store.get("clm").some((w) => w.date === date)) return toast(L("இந்த வாரம் ஏற்கெனவே உள்ளது", "Week exists"), "danger");
-    autofillRunning = true; S.refresh();   // re-render → auto-fill buttons show disabled
-    const tst = toast(L("wol.jw.org இலிருந்து ஏற்றுகிறது…", "Fetching from wol.jw.org…"), "", { persist: true });
+    const before = store.get("clm"), skip = clmSkipDates();
+    const saved = only ? [] : before.filter((w) => inMonth(w.date));
+    const add = pendingWeekDates(before.map((w) => w.date).filter(Boolean), only || kindMeetingDays("clm").flatMap((wd) => monthDates(wd)))
+      .filter((d) => only || (!skip.includes(d) && !before.some((w) => w.date && sameIsoWeek(w.date, d))));
+    autofillRunning = true; S.refresh();
+    const tst = toast(L("பயிற்சிப் புத்தகத்தைப் பெறுகிறது…", "Getting the workbook…"), "", { persist: true });
     try {
-      const { weeks, hasMemorial } = await fetchMonthPrograms(new Date(date + "T00:00:00"), "en");
-      const r = await planWeek(date, weeks, hasMemorial);
-      if (r.status === "ok") { commit(r.week); tst.update(L("வாரம் நிரப்பப்பட்டது", "Week pre-filled"), "ok"); }
-      else tst.update(r.msg, "danger");
+      const { found, missing } = await programmesFor([...add, ...saved.map((w) => w.date)], clang);
+      const fresh = add.filter((d) => found.has(d)).map((d) => newWeek(uid("w"), d, found.get(d)));
+      // read again: someone may have typed while the workbook was on its way
+      const now = store.get("clm"), done = [];
+      const merged = now.map((w) => { const hit = saved.some((x) => x.id === w.id) && found.get(w.date); const full = hit && completeWeek(w, hit); if (full) done.push(w.id); return full || w; });
+      const list = [...merged, ...fresh.filter((f) => !now.some((w) => w.date === f.date))];
+      const added = list.length - merged.length;
+      if (!added && !done.length) {
+        return tst.update(missing.length ? L("இந்த மாதத்தின் பயிற்சிப் புத்தகம் இன்னும் வெளிவரவில்லை", "The workbook for this month isn't out yet")
+          : add.length ? L("இந்த வாரத்தில் வார நடு கூட்டம் இல்லை", "The workbook has no meeting that week") : L("எல்லாம் ஏற்கெனவே நிரம்பியுள்ளன", "Everything is already filled in"), missing.length || add.length ? "danger" : "ok");
+      }
+      await colourNew(list, new Set([...fresh.map((f) => f.id), ...done]));
+      store.set("clm", list);
+      const after = JSON.stringify(list);
+      tst.dismiss();
+      toast([added && L(`${added} வாரம் சேர்க்கப்பட்டது`, `${added} ${added === 1 ? "week" : "weeks"} added`), done.length && L(`${done.length} வாரம் நிறைவுசெய்யப்பட்டது`, `${done.length} completed`),
+        missing.length && L(`${missing.length} வாரத்திற்கு இன்னும் வெளிவரவில்லை`, `${missing.length} not out yet`)].filter(Boolean).join(" · "), "ok",
+      { action: { label: t("undo"), onClick: () => (JSON.stringify(store.get("clm")) === after ? store.set("clm", now) : toast(L("அதன்பிறகு மாற்றங்கள் உள்ளன", "The week has changed since"), "danger")) } });
     } catch (e) {
-      tst.update(L("தானாக நிரப்ப முடியவில்லை: ", "Auto-fill failed: ") + (e.message || ""), "danger");
-    } finally {
-      autofillRunning = false; S.refresh();
-    }
+      tst.update(e.status === 0 || e.status >= 500 ? L("பயிற்சிப் புத்தகத்தைப் பெற முடியவில்லை. சிறிது நேரம் கழித்து முயலவும்.", "Couldn't get the workbook. Please try again in a moment.") : e.message, "danger");
+    } finally { autofillRunning = false; S.refresh(); }
   }
 
-  // Month-level: pre-create every MISSING midweek week of the current month.
-  // Existing weeks are never overwritten; skipped weeks (memorial/unpublished)
-  // are counted and reported.
-  async function autoFillMonth() {
-    if (autofillRunning) return toast(L("ஏற்கனவே இயங்குகிறது", "Already running"), "danger");
-    const existing = store.get("clm").map((w) => w.date).filter(Boolean);
-    const skip = clmSkipDates();
-    // Never create a week for a skipped (no-meeting) date, nor a second week in a
-    // calendar week that already has one (same Wed→Thu default-shift guard as the
-    // ghost list — Issues 2 & 3).
-    const dates = pendingWeekDates(existing, kindMeetingDays("clm").flatMap((wd) => monthDates(wd)))
-      .filter((d) => !skip.includes(d) && !existing.some((e) => sameIsoWeek(e, d)));
-    if (!dates.length) return toast(L("சேர்க்க வேண்டிய வாரங்கள் இல்லை", "No missing weeks to add"), "danger");
-    autofillRunning = true; S.refresh();   // re-render → auto-fill buttons show disabled
-    const tst = toast(L("wol.jw.org இலிருந்து ஏற்றுகிறது…", "Fetching from wol.jw.org…"), "", { persist: true });
-    try {
-      // prefetchDocs batches every week's doc page through the background job
-      // (survives Catalyst's ~60s request cap); onProgress drives the "3/9 …" toast.
-      const { weeks, hasMemorial } = await fetchMonthPrograms(S.month, "en", {
-        prefetchDocs: true,
-        onProgress: (done, total) =>
-          tst.update(L(`${done}/${total} ஏற்றுகிறது…`, `Loading ${done}/${total}…`), "", { persist: true }),
-      });
-      let created = 0, skipped = 0, memorial = 0;
-      for (const d of dates) {
-        if (store.get("clm").some((w) => w.date === d)) { skipped++; continue; } // never overwrite
-        const r = await planWeek(d, weeks, hasMemorial);
-        if (r.status === "ok") { commit(r.week); created++; }
-        else { skipped++; if (/memorial|நினைவு/i.test(r.msg)) memorial++; }
-      }
-      // Colour the whole month (including the weeks just created) — distinct per
-      // month. Best-effort: a colouring failure never fails the auto-fill.
-      const monthWeeks = monthWeeksInOrder();
-      if (monthWeeks.length) {
-        tst.update(L("வண்ணம் தேர்ந்தெடுக்கிறது…", "Choosing colors…"), "", { persist: true });
-        try { await applyMonthTints(monthWeeks); } catch { /* colour is a bonus */ }
-      }
-      const note = memorial ? L(` (${memorial} நினைவு வாரம்)`, ` (${memorial} memorial)`) : "";
-      tst.update(L(`${created} வாரம் நிரப்பப்பட்டது · ${skipped} தவிர்க்கப்பட்டது${note}`,
-        `${created} weeks pre-filled · ${skipped} skipped${note}`), created ? "ok" : "danger");
-    } catch (e) {
-      tst.update(L("தானாக நிரப்ப முடியவில்லை: ", "Auto-fill failed: ") + (e.message || ""), "danger");
-    } finally {
-      autofillRunning = false; S.refresh();
+  // Weeks that have no colour yet get one from their picture, different from the
+  // others in their month. Chosen colours stay.
+  async function colourNew(list, touched) {
+    for (const key of new Set(list.filter((w) => touched.has(w.id) && !w.tint).map((w) => w.date.slice(0, 7)))) {
+      const month = list.filter((w) => w.date.startsWith(key)).sort((a, b) => a.date.localeCompare(b.date));
+      try { const hexes = await sampleMonthTints(month); month.forEach((w, i) => { if (!w.tint) w.tint = hexes[i]; }); } catch { /* colour is a bonus */ }
     }
   }
 
@@ -969,7 +861,7 @@ export function renderClm() {
   async function sampleMonthTints(weeks) {
     const raw = [];
     for (let i = 0; i < weeks.length; i++) {
-      let hex = weeks[i].image ? await sampleImageColor(weeks[i].image, wolImageBlobCached) : null;
+      let hex = weeks[i].image ? await sampleImageColor(weeks[i].image, storedPicture) : null;
       if (!hex) hex = hslToHex({ h: (i * 360) / weeks.length, s: 0.4, l: 0.92 });
       raw.push(hex);
     }
@@ -977,7 +869,7 @@ export function renderClm() {
   }
 
   // Compute + commit a distinct pastel for every week of the month. Does NOT touch
-  // autofillRunning (callers own the lock) so it can be reused inside autoFillMonth.
+  // autofillRunning (callers own the lock) so other actions can reuse it.
   async function applyMonthTints(weeks) {
     const hexes = await sampleMonthTints(weeks);
     weeks.forEach((w, i) => {
