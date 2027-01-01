@@ -2,17 +2,13 @@
 // BOARD TEMPLATES — minimalist printable boards for the department schedules
 // (Audio/Video, Cleaning, Attendants, Field Service Meeting, Weekend meeting).
 //
-// Design (v3, per user review):
-//   • title band at the TOP of the board — light stroke icon + UPPERCASE
-//     letter-spaced title in the schedule's accent colour, with the
-//     congregation · month on the right; accent underline below
-//   • neutral single-colour headers — no per-day colours or coloured
-//     underline segments; weekday appears above the date ONLY when the
-//     schedule mixes weekdays (e.g. cleaning on midweek + weekend)
-//   • header text uses the same alignment + padding as its column's cells
-//   • A4-landscape proportions (default width 1082px ≈ A4 landscape with
-//     print margins); cell font steps down at >6 date columns so names fit
-//   • thin grey separators, subtle zebra, generous even padding
+// Design (v4 — the same look as the midweek sheet and the app's own screens):
+//   • solid icon tile + title, congregation · month on the right
+//   • header row in the schedule's colour, white text; ruled lines both ways
+//   • the left column (dates or roles) is tinted, as on the midweek sheet
+//   • no rounded frame, no stripes; letters are never spaced out (Tamil)
+//   • few rows → taller rows, many rows → tighter, so a month or a quarter
+//     fills one A4 page without spilling over
 //
 // Layouts:
 //   renderRoleBoard(cfg)  — roles at LEFT, dates on TOP   (AV, Cleaning, Attendants)
@@ -23,6 +19,7 @@
 // quirks-mode replica of the reference), boards are standard documents.
 // ============================================================================
 import { esc, imgSrc } from "./sheetKit.js";
+import { GLYPHS } from "./glyphs.js";
 
 // ---- theme presets (Settings shows these names; every colour overridable) --
 export const THEMES = {
@@ -80,39 +77,50 @@ const baseCss = (T, width, orient = "landscape") => `
 *{margin:0;padding:0;box-sizing:border-box}
 @page{size:A4 ${orient};margin:6mm}
 body{background:#fff;font-family:"Noto Sans Tamil",Arial,sans-serif;color:${T.text};-webkit-print-color-adjust:exact;print-color-adjust:exact}
-.board{width:${width}px;max-width:100%;margin:0 auto;background:${T.bg};border:2px solid ${T.frame};border-radius:14px;overflow:hidden;padding:0 0 10px}
-.band{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:15px 22px 12px;border-bottom:2.5px solid var(--accent);background:color-mix(in srgb,var(--accent) 5%,#fff)}
-.band .bt{display:inline-flex;align-items:center;gap:12px;color:var(--accent);font-size:16.5px;font-weight:700;letter-spacing:.1em}
-.band .bm{color:${T.muted};font-size:12.5px;font-weight:700;letter-spacing:.03em;text-align:right;line-height:1.45}
-table{border-collapse:collapse;width:100%;table-layout:fixed;--cfs:13px;--cpx:10px}
+.board{width:${width}px;max-width:100%;margin:0 auto;background:${T.bg};--line:color-mix(in srgb,var(--accent) 34%,#cfd4d8)}
+.band{display:flex;align-items:center;gap:13px;padding:2px 0 13px}
+.band .tile{flex:none;display:grid;place-items:center;width:44px;height:44px;background:var(--accent);color:#fff}
+.band .bt{flex:1;color:${T.text};font-size:22px;font-weight:700;line-height:1.3}
+.band .bm{color:${T.text};font-size:15px;font-weight:700;text-align:right;line-height:1.45}
+table{border-collapse:collapse;width:100%;table-layout:fixed;border:1.5px solid var(--accent);--cfs:13px;--cpx:10px}
 th{font-weight:700}
-.ch{padding:11px 10px 8px;color:${T.muted};font-size:11.5px;font-weight:700;letter-spacing:.06em;border-bottom:1.5px solid ${T.grid};text-align:center;vertical-align:bottom}
-.ch .in{display:inline-flex;align-items:center;gap:6px}
-.ch .wd{display:block;font-size:10px;letter-spacing:.08em;margin-bottom:1px}
-.ch .dt{display:block;font-size:13.5px;letter-spacing:0;color:${T.text}}
-tr.r td{border-bottom:1px solid ${T.grid};padding:var(--cpy,12px) var(--cpx);vertical-align:middle}
-tr.r.alt td{background:${T.zebra || "#f8fafb"}}
+.ch{padding:10px 8px;color:#fff;background:var(--accent);font-size:13px;font-weight:700;line-height:1.35;text-align:center;vertical-align:middle}
+.ch+.ch{border-left:1px solid color-mix(in srgb,#fff 38%,var(--accent))}
+.ch .wd{display:block;font-size:11.5px;font-weight:600}
+.ch .dt{display:block;font-size:14.5px}
+tr.r td{border-bottom:1px solid var(--line);border-left:1px solid var(--line);padding:var(--cpy,12px) var(--cpx);vertical-align:middle}
+tr.r td.lab{border-left:0;padding-left:0;padding-right:0;background:color-mix(in srgb,var(--accent) 9%,#fff)}
+tr.r{break-inside:avoid}
 tr.r:last-child td{border-bottom:none}
-.rl{display:flex;align-items:center;gap:10px;font-size:13.5px;font-weight:700;color:${T.text};padding:0 8px 0 22px;overflow-wrap:break-word;word-break:normal}
-.rl svg{color:${T.muted};flex:none}
-.dl{font-size:14px;font-weight:700;color:var(--accent);padding-left:22px;overflow-wrap:break-word;word-break:normal}
-.dl .wd{display:block;font-size:10px;letter-spacing:.08em;color:${T.muted}}
-.cell{font-size:var(--cfs);font-weight:600;text-align:center;overflow-wrap:break-word;word-break:normal}
-.cell .no{display:inline-block;min-width:22px;padding:1px 6px;margin-right:7px;border-radius:99px;background:color-mix(in srgb,var(--accent) 12%,#fff);color:var(--accent);font-size:12px;font-weight:700;text-align:center}
-.cell .hint{display:block;font-size:11px;color:${T.muted};font-weight:600;margin-top:1px}
-.cell.info{padding:16px 22px;text-align:center;white-space:pre-line;font-size:14px;font-weight:700;line-height:1.5;color:var(--accent);background:color-mix(in srgb,var(--accent) 7%,#fff)!important}
-.foot{padding:12px 22px 2px;font-size:12px;color:${T.muted}}
-.foot b{color:${T.text}}
-.guide{display:flex;gap:8px;align-items:flex-start;margin-top:6px;font-style:italic}
+.rl{font-size:14px;font-weight:700;line-height:1.35;color:${T.text};padding:0 10px 0 14px;overflow-wrap:break-word;word-break:normal}
+.dl{font-size:14px;font-weight:700;line-height:1.35;color:${T.text};padding:0 6px 0 14px;overflow-wrap:break-word;word-break:normal}
+.dl .wd{display:block;font-size:11.5px;font-weight:600;color:${T.muted}}
+.cell{font-size:var(--cfs);font-weight:600;line-height:1.4;text-align:center;overflow-wrap:break-word;word-break:normal}
+.cell .no{margin-right:6px;color:var(--accent);font-weight:700}
+.cell .no::after{content:"."}
+.cell .hint{display:block;font-size:.86em;color:${T.muted};font-weight:600}
+.cell.info{padding:calc(var(--cpy,12px) + 1px) 22px!important;white-space:pre-line;font-size:15px;font-weight:700;line-height:1.5;color:var(--accent);background:color-mix(in srgb,var(--accent) 9%,#fff)}
+.foot{padding:11px 2px 0;font-size:12.5px;line-height:1.5;color:${T.text}}
+.guide{color:${T.muted}}
 .note-hi{color:#b91c1c}
+.dense .ch{padding:9px 2px}
+.dense .ch .dt{font-size:13px;white-space:nowrap}
+.dense .rl{font-size:13px;padding-left:10px;padding-right:6px}
+.card .band{gap:11px;padding-bottom:10px}
+.card .tile{width:38px;height:38px}
+.card .bt{font-size:17px}
+.card .bt small{display:block;font-size:13px;font-weight:600;color:${T.muted}}
+.card .ch{font-size:16px;padding:9px 12px}
+.card .rl{font-size:13.5px}
+.card .cell{font-size:14.5px;text-align:left}
+.card .cell.info{text-align:center}
 /* compact: portrait boards with many columns (e.g. weekend) — smaller cells,
    tighter padding, wrapping headers so nothing overflows on the narrow page */
 .board.compact table{--cfs:11.5px;--cpx:4px}
-.board.compact .ch{font-size:10px;padding:9px 5px 7px;letter-spacing:.02em}
+.board.compact .ch{font-size:11px;padding:8px 4px}
 .board.compact .ch .in{flex-wrap:wrap;justify-content:center;gap:3px}
 .board.compact .dl{padding-left:8px;font-size:12.5px}
-.board.compact .dl .wd{font-size:9px}
-.board.compact .rl{padding-left:12px;font-size:12.5px;gap:7px}
+.board.compact .dl .wd{font-size:10px}
 `;
 const WEEKDAYS = {
   ta: ["ஞாயிறு", "திங்கள்", "செவ்வாய்", "புதன்", "வியாழன்", "வெள்ளி", "சனி"],
@@ -129,8 +137,17 @@ const doc = (css, body) => `<!DOCTYPE html>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Tamil:wght@400;600;700&display=swap" rel="stylesheet">
 <style>${css}</style></head><body>${body}</body></html>`;
 
-const bandHtml = (icon, title, meta) =>
-  `<div class="band"><span class="bt">${iconHtml(icon, 22)}<span>${esc(title)}</span></span>${meta ? `<span class="bm">${esc(meta)}</span>` : ""}</div>`;
+// A schedule's own solid glyph on a tile of its colour; custom icons (an image
+// or one of the small line icons) still work for boards without a kind.
+const tileHtml = (cfg, size) => `<span class="tile">${GLYPHS[cfg.kind]
+  ? `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="currentColor" fill-rule="evenodd"><path d="${GLYPHS[cfg.kind]}"/></svg>`
+  : iconHtml(cfg.icon, size)}</span>`;
+const bandHtml = (cfg) => {
+  const meta = bandMeta(cfg);
+  return `<div class="band">${tileHtml(cfg, 29)}<span class="bt">${esc(cfg.title)}</span>${meta ? `<span class="bm">${esc(meta)}</span>` : ""}</div>`;
+};
+// Row padding that lets a handful of rows breathe and a full quarter still fit A4.
+const rowPad = (n) => (n <= 5 ? 19 : n <= 7 ? 15 : n <= 9 ? 11 : n <= 11 ? 8 : 5);
 const bandMeta = (cfg) => cfg.meta ?? [cfg.congName, cfg.month].filter(Boolean).join(" · ");
 
 const footHtml = (notes, guideline, labels = {}) => {
@@ -162,19 +179,20 @@ export function renderRoleBoard(cfg) {
   // long single-word Tamil name: at 8 columns each cell is (1072−140)/8 − 2·4px
   // ≈ 108px content, fitting "Br. ஜெயக்குமார்" (108px at 12px Noto Sans Tamil,
   // measured) on one line.
-  const leftW = cfg.leftWidth || (dense ? 140 : 190);
-  const cfs = dense ? "12px" : "13px";
-  const cpx = dense ? "4px" : "10px";
+  const packed = dates.length > 8;   // nine dates: a month with both meetings on the board
+  const leftW = cfg.leftWidth || (packed ? 122 : dense ? 140 : 190);
+  const cfs = packed ? "11.5px" : dense ? "12px" : dates.length > 5 ? "13px" : "15px";
+  const cpx = packed ? "2px" : dense ? "4px" : "10px";
   const showWd = cfg.showWeekday ?? mixedDays(dates.map((d) => d.iso));
   const colgroup = `<colgroup><col style="width:${leftW}px">${dates.map(() => `<col>`).join("")}</colgroup>`;
   const head = `<tr><th class="ch"></th>${dates.map((d) =>
     `<th class="ch">${showWd ? `<span class="wd">${esc(d.weekday ?? weekdayOf(d.iso, cfg.lang))}</span>` : ""}<span class="dt">${esc(d.label)}</span></th>`).join("")}</tr>`;
   const body = (cfg.rows || []).map((r, ri) =>
-    `<tr class="r${ri % 2 ? " alt" : ""}"><td><div class="rl"><span>${esc(r.label)}</span></div></td>` +
+    `<tr class="r${ri % 2 ? " alt" : ""}"><td class="lab"><div class="rl">${esc(r.label)}</div></td>` +
     dates.map((_, i) => `<td class="cell">${cellHtml((r.cells || [])[i])}</td>`).join("") + `</tr>`).join("");
-  const table = `<table style="--accent:${accent};--cfs:${cfs};--cpx:${cpx}">${colgroup}${head}${body}</table>`;
+  const table = `<table style="--accent:${accent};--cfs:${cfs};--cpx:${cpx};--cpy:${rowPad((cfg.rows || []).length)}px">${colgroup}<thead>${head}</thead><tbody>${body}</tbody></table>`;
   return doc(baseCss(T, width, "landscape"),
-    `<div class="board" style="--accent:${accent}">${bandHtml(cfg.icon, cfg.title, bandMeta(cfg))}${table}${footHtml(cfg.notes, cfg.guideline, cfg.labels)}</div>`);
+    `<div class="board${dense ? " dense" : ""}" style="--accent:${accent}">${bandHtml(cfg)}${table}${footHtml(cfg.notes, cfg.guideline, cfg.labels)}</div>`);
 }
 
 // ---- layout 2: dates at left, roles on top (Weekend / FSM) ------------------
@@ -196,14 +214,12 @@ export function renderDateBoard(cfg) {
   const head = `<tr><th class="ch"></th>${columns.map((c) =>
     `<th class="ch" style="text-align:${c.align || "center"};padding-left:10px;padding-right:10px"><span class="in">${esc(c.label)}</span></th>`).join("")}</tr>`;
   const body = (cfg.rows || []).map((r, ri) =>
-    `<tr class="r${ri % 2 ? " alt" : ""}"><td><div class="dl">${showWd ? `<span class="wd">${esc(r.date.weekday ?? weekdayOf(r.date.iso, cfg.lang))}</span>` : ""}${esc(r.date.label)}</div></td>` +
+    `<tr class="r${ri % 2 ? " alt" : ""}"><td class="lab"><div class="dl">${showWd ? `<span class="wd">${esc(r.date.weekday ?? weekdayOf(r.date.iso, cfg.lang))}</span>` : ""}${esc(r.date.label)}</div></td>` +
     (r.span != null ? `<td class="cell info" colspan="${columns.length}">${esc(r.span)}</td>` : columns.map((c) => `<td class="cell"${c.align ? ` style="text-align:${c.align}"` : ""}>${cellHtml((r.cells || {})[c.key])}</td>`).join("")) + `</tr>`).join("");
-  // many rows (e.g. a bi-monthly weekend span of 9-10 Sundays) → tighter row
-  // padding so the board still fits one A4 page vertically
-  const cpy = (cfg.rows || []).length > 8 ? ";--cpy:8px" : "";
-  const table = `<table style="--accent:${accent}${cpy}">${colgroup}${head}${body}</table>`;
+  const cfs = cfg.compact ? "" : `;--cfs:${columns.length > 4 ? 13 : 15}px`;
+  const table = `<table style="--accent:${accent}${cfs};--cpy:${rowPad((cfg.rows || []).length)}px">${colgroup}<thead>${head}</thead><tbody>${body}</tbody></table>`;
   return doc(baseCss(T, width, orient),
-    `<div class="board${cfg.compact ? " compact" : ""}" style="--accent:${accent}">${bandHtml(cfg.icon, cfg.title, bandMeta(cfg))}${table}${footHtml(cfg.notes, cfg.guideline, cfg.labels)}</div>`);
+    `<div class="board${cfg.compact ? " compact" : ""}" style="--accent:${accent}">${bandHtml(cfg)}${table}${footHtml(cfg.notes, cfg.guideline, cfg.labels)}</div>`);
 }
 
 // ---- weekly card (WhatsApp reminder) ----------------------------------------
@@ -216,11 +232,12 @@ export function renderBoardCard(cfg) {
   const rows = (cfg.fields || []).map((f, i) => {
     const v = Array.isArray(f.value) ? f.value.map(esc).join("<br>") : esc(f.value);
     if (f.wide) return `<tr class="r"><td class="cell info" colspan="2">${v}</td></tr>`;
-    return `<tr class="r${i % 2 ? " alt" : ""}"><td style="width:45%"><div class="rl"><span>${esc(f.label)}</span></div></td><td class="cell" style="text-align:left;padding-left:2px">${v}</td></tr>`;
+    return `<tr class="r"><td class="lab" style="width:40%"><div class="rl">${esc(f.label)}</div></td><td class="cell">${v}</td></tr>`;
   }).join("");
-  const dateLine = `<tr><td colspan="2" style="padding:10px 22px 8px;border-bottom:1.5px solid ${T.grid}">` +
-    `<span style="display:inline-flex;align-items:center;gap:8px;font-weight:700;font-size:15px;color:var(--accent)">${esc((cfg.date || {}).label)}</span></td></tr>`;
-  const table = `<table style="--accent:${accent}">${dateLine}${rows}</table>`;
+  const dateLine = `<tr><th colspan="2" class="ch">${esc((cfg.date || {}).label)}</th></tr>`;
+  const meta = bandMeta(cfg);
+  const band = `<div class="band">${tileHtml(cfg, 25)}<span class="bt">${esc(cfg.title)}${meta ? `<small>${esc(meta)}</small>` : ""}</span></div>`;
+  const table = `<table style="--accent:${accent};--cpx:12px;--cpy:11px"><colgroup><col style="width:40%"><col></colgroup>${dateLine}${rows}</table>`;
   return doc(baseCss(T, width, "portrait"),
-    `<div class="board" style="--accent:${accent}">${bandHtml(cfg.icon, cfg.title, bandMeta(cfg))}${table}${footHtml(cfg.notes, cfg.guideline, cfg.labels)}</div>`);
+    `<div class="board card" style="--accent:${accent}">${band}${table}${footHtml(cfg.notes, cfg.guideline, cfg.labels)}</div>`);
 }

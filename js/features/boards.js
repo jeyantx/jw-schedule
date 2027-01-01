@@ -140,11 +140,11 @@ export function kindMeetingDays(kind, prefs = sheetPrefs()) {
 export const kindMeta = (kind, lng = getContentLang()) => {
   const Lk = (ta, en) => (lng === "ta" ? ta : en);
   return {
-    av: { icon: "speaker", title: Lk("ஒலி / ஒளி அமைப்பு", "AUDIO / VIDEO") },
-    cleaning: { icon: "sparkle", title: Lk("சுத்தம் செய்தல்", "CLEANING") },
-    attendant: { icon: "users", title: Lk("வரவேற்பாளர்", "ATTENDANTS") },
-    fsm: { icon: "home", title: Lk("வெளி ஊழியக் கூட்டம்", "FIELD SERVICE MEETING") },
-    weekend: { icon: "tower", title: Lk("வார இறுதி கூட்டம்", "WEEKEND MEETING") },
+    av: { icon: "speaker", title: Lk("ஒலி / ஒளி அமைப்பு", "Audio / Video") },
+    cleaning: { icon: "sparkle", title: Lk("சுத்தம் செய்தல்", "Cleaning") },
+    attendant: { icon: "users", title: Lk("வரவேற்பாளர்", "Attendants") },
+    fsm: { icon: "home", title: Lk("வெளி ஊழியக் கூட்டம்", "Field service meeting") },
+    weekend: { icon: "tower", title: Lk("வார இறுதி கூட்டம்", "Weekend meeting") },
   }[kind];
 };
 
@@ -211,18 +211,19 @@ export function weekendBoardHtml(records, { congName, month, notes, landscape = 
   const Lc = (ta, en) => (clang === "ta" ? ta : en);
   const meta = kindMeta("weekend", clang);
   const recs = [...records].sort((a, b) => (a.date || "").localeCompare(b.date || ""));
-  const personW = landscape ? 154 : 114;
+  // a full quarter gives the talk titles more room so they take fewer lines
+  const personW = landscape ? (recs.length > 9 ? 138 : 154) : 114;
   return renderDateBoard({
     kind: "weekend", theme: boardTheme(prefs), lang: clang,
     title: meta.title, icon: meta.icon, congName, month,
     orientation: landscape ? "landscape" : "portrait", compact: !landscape,
     // 126px fits the widest Tamil short date ("செப்டம்பர் 28" = 102px at 14px)
     // after the 22px .dl indent, so date labels never wrap either
-    dateWidth: landscape ? 126 : 72,
+    dateWidth: landscape ? (recs.length > 9 ? 118 : 126) : 72,
     columns: [
       { key: "chair", icon: "chair", label: Lc("சேர்மன்", "Chairman"), width: personW },
       { key: "talk", icon: "talk", label: Lc("பொது பேச்சு", "Public Talk"), align: "left" },
-      { key: "speaker", icon: "mic", label: Lc("பேச்சாளர்", "Speaker"), width: personW, align: "left" },
+      { key: "speaker", icon: "mic", label: Lc("பேச்சாளர்", "Speaker"), width: landscape && recs.length > 9 ? 180 : personW, align: "left" },
       { key: "cond", icon: "book", label: Lc("காவற்கோபுரம்", "Watchtower"), width: personW },
       { key: "reader", icon: "reader", label: Lc("வாசிப்பு", "Reader"), width: personW },
     ],
@@ -262,7 +263,7 @@ export function weeklyCardHtml(kind, rec) {
   }
   return renderBoardCard({
     kind, theme: boardTheme(prefs), lang: clang,
-    title: meta.title, icon: meta.icon,
+    title: meta.title, icon: meta.icon, congName: congLabel(clang),
     date: fullDate(rec[dateField], clang),
     fields: fields.filter((f) => f.value),
     guideline: undefined,

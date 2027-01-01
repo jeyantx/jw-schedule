@@ -151,7 +151,7 @@ test("langOverrides: one schedule renders English while others stay Tamil (app=t
   const wknd = weekendBoardHtml([{ date: "2026-05-03", chairman: "p1",
     talk: { number: 12, theme: "தலைப்பு", speaker: "p2" }, wt: { conductor: "p1", reader: "p2" } }], {});
   // weekend override → English title + column labels + English publisher name
-  assert.ok(wknd.includes("WEEKEND MEETING"));
+  assert.ok(wknd.includes("Weekend meeting"));
   assert.ok(wknd.includes("Chairman"));
   assert.ok(wknd.includes("Public Talk"));
   assert.ok(wknd.includes("Br. Jeyanth"));   // p1 nameEn under en
@@ -166,10 +166,10 @@ test("langOverrides: weekly card + role board follow their own kind's override",
   store.docs.meta = { sheet: { langOverrides: { av: "en", cleaning: "en" } } };
   const card = weeklyCardHtml("av", { date: "2026-05-06", mixer: "p1", media: "p2", micLeft: "p1", micRight: "p2" });
   assert.ok(card.includes("Audio Mixer"));   // en field label
-  assert.ok(card.includes("AUDIO / VIDEO")); // en title
+  assert.ok(card.includes("Audio / Video")); // en title
   // cleaning override independent of av
   const clean = roleBoardHtml("cleaning", [{ weekOf: "2026-05-10", partA: "g1", partB: "g2" }], {});
-  assert.ok(clean.includes("CLEANING"));
+  assert.ok(clean.includes("Cleaning"));
   store.docs.meta = {};
 });
 

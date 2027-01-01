@@ -20,7 +20,8 @@ export function renderLogin(onAuthed, { again = false } = {}) {
     el("h1", {}, again ? L("மீண்டும் உள்நுழையவும்", "Please sign in again") : L("அட்டவணை", "Schedule")),
     el("p", { class: "hint" }, again ? L("உங்கள் அட்டவணைகளும் சேமிக்காத மாற்றங்களும் பத்திரமாக உள்ளன.", "Your schedules and any unsaved changes are safe.") : L("சபை கூட்டங்களின் அட்டவணை", "Congregation scheduling")),
     slot, note,
-    el("p", { class: "hint" }, L("உங்கள் சபை சேர்த்திருக்கும் Google கணக்கைத் தேர்ந்தெடுங்கள்.", "Choose the Google account your congregation added.")));
+    el("p", { class: "hint" }, L("உங்கள் சபை சேர்த்திருக்கும் Google கணக்கைத் தேர்ந்தெடுங்கள்.", "Choose the Google account your congregation added.")),
+    el("a", { class: "hint g-priv", href: "privacy.html", target: "_blank", rel: "noopener" }, L("தனியுரிமை", "Privacy")));
 
   const say = (text, bad) => { note.textContent = text; note.classList.toggle("bad", !!bad); };
   const signIn = async (credential) => {

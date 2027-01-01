@@ -38,7 +38,7 @@ test("role board: colgroup left column, zebra, hints, dense font step >6 dates",
   assert.ok(html.includes('<colgroup><col style="width:190px">'));
   assert.ok(html.includes('class="r alt"'));
   assert.ok(html.includes('<span class="hint">பயிற்சி</span>'));
-  assert.ok(html.includes("--cfs:13px"));
+  assert.ok(html.includes("--cfs:15px"));
   const many = renderRoleBoard(roleCfg(Array.from({ length: 8 }, (_, i) => ({ label: `d${i}`, iso: `2026-05-${String(6 + i).padStart(2, "0")}` }))));
   assert.ok(many.includes("--cfs:12px"), "dense boards step the font down");
 });
@@ -59,6 +59,14 @@ test("date board: badge number, colgroup widths, header aligned with column", ()
   assert.ok(html.includes('<colgroup><col style="width:120px"><col><col style="width:160px"></colgroup>'));
   assert.ok(html.includes('style="text-align:left;padding-left:10px'), "header mirrors column alignment");
   assert.ok(!html.includes('class="wd"'), "single Sunday set → no weekday");
+});
+
+test("the schedule's solid glyph sits on a tile; few rows are taller than many", () => {
+  const html = renderRoleBoard(roleCfg());
+  assert.match(html, /<span class="tile"><svg[^>]*fill="currentColor" fill-rule="evenodd"/);
+  const pad = (n) => +/--cpy:(\d+)px/.exec(renderDateBoard({ kind: "weekend", title: "W", theme: "light-1", columns: [{ key: "a", label: "A" }],
+    rows: Array.from({ length: n }, () => ({ date: { label: "x", iso: "2026-05-03" }, cells: {} })) }))[1];
+  assert.ok(pad(4) > pad(9) && pad(9) > pad(14));
 });
 
 test("date board: date cells use the accent colour via .dl", () => {

@@ -8,7 +8,7 @@ const { renderBoardCard } = await import("../js/features/boardTemplate.js");
 
 // A real weekly-card document (has <!DOCTYPE html><html><head>…<body>…).
 const card = renderBoardCard({
-  kind: "weekend", theme: "light-1", title: "WEEKEND MEETING", icon: "tower",
+  kind: "weekend", theme: "light-1", title: "Weekend meeting", icon: "tower",
   date: { label: "May 3, 2026" },
   fields: [{ icon: "chair", label: "Chairman", value: "Br. Test" }],
 });
@@ -23,7 +23,7 @@ test("imageWrapHtml: injects zoom + margin-reset style into a real template", ()
   // body content preserved and wrapped in the zoom div
   assert.match(out, /<body[^>]*><div id="__imgzoom">/);
   assert.match(out, /<\/div><\/body>/);
-  assert.ok(out.includes("WEEKEND MEETING"));         // band title survives
+  assert.ok(out.includes("Weekend meeting"));         // band title survives
   assert.ok(out.includes("Br. Test"));                // cell value survives
   // the wrapper must not corrupt the doctype/head
   assert.ok(out.includes("<!DOCTYPE html>") || out.toLowerCase().includes("<html"));
