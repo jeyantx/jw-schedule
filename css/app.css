@@ -413,3 +413,5 @@ table.ruled tr.info .ecell { align-items: center; padding: 10px 14px; text-align
 .who-am-i { margin-top: 12px; font-weight: 700; overflow-wrap: anywhere; }
 /* Google's button is a light iframe: without this it gets a white box in the dark theme. */
 .g-slot, .g-slot iframe { color-scheme: light; }
+/* Narrow laptop windows: the screen name must fit even while "Offline" is shown. */
+@media (min-width: 901px) and (max-width: 1120px) { .topbar { gap: 7px; } .month-nav { margin-left: 0; } .month-nav .label { min-width: 104px; padding: 0 2px; } .topbar .seg button { padding-inline: 9px; } .topbar .title { flex-shrink: 0; } }
