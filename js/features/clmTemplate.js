@@ -254,9 +254,18 @@ export function renderClmSheet(input) {
     const nRows = 2 * counts.reduce((a, c) => lcm(a, c), 1);
     const h = px(total / nRows);
     const span = counts.map((c) => nRows / c);
-    const rs = (s) => (s > 1 ? ` rowspan="${s}"` : "");
-    for (let r = 0; r < nRows; r++) {
-      weekRow(h, (w, i) => {
+    // Weeks with 3, 4 and 5 parts would need 120 rows of 2px, and a table row can't
+    // be that thin: the band would grow to several times its height. Keep only the
+    // rows where something actually starts.
+    const starts = new Set([0]);
+    if (h < 8) weeks.forEach((_, i) => items(i).forEach((it, k) => { starts.add(k * span[i]); if (it.assistant) starts.add((k + 0.5) * span[i]); }));
+    else for (let r = 0; r < nRows; r++) starts.add(r);
+    const lines = [...starts].sort((a, b) => a - b);
+    let at = 0;
+    const rs = (s) => { const n = lines.filter((x) => x >= at && x < at + s).length; return n > 1 ? ` rowspan="${n}"` : ""; };
+    for (const [k, r] of lines.entries()) {
+      at = r;
+      weekRow(px(((lines[k + 1] ?? nRows) - r) * (total / nRows)), (w, i) => {
         const s = span[i], list = items(i);
         let cells = "";
         if (r % s === 0) {                          // item starts here

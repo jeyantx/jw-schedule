@@ -91,6 +91,7 @@ th{font-weight:700}
 tr.r td{border-bottom:1px solid var(--line);border-left:1px solid var(--line);padding:var(--cpy,12px) var(--cpx);vertical-align:middle}
 tr.r td.lab{border-left:0;padding-left:0;padding-right:0;background:color-mix(in srgb,var(--accent) 9%,#fff)}
 tr.r{break-inside:avoid}
+tr.r.month td{border-top:2px solid var(--accent)}
 tr.r:last-child td{border-bottom:none}
 .rl{font-size:14px;font-weight:700;line-height:1.35;color:${T.text};padding:0 10px 0 14px;overflow-wrap:break-word;word-break:normal}
 .dl{font-size:14px;font-weight:700;line-height:1.35;color:${T.text};padding:0 6px 0 14px;overflow-wrap:break-word;word-break:normal}
@@ -147,6 +148,7 @@ const bandHtml = (cfg) => {
   return `<div class="band">${tileHtml(cfg, 29)}<span class="bt">${esc(cfg.title)}</span>${meta ? `<span class="bm">${esc(meta)}</span>` : ""}</div>`;
 };
 // Row padding that lets a handful of rows breathe and a full quarter still fit A4.
+const sameMonth = (a, b) => !a || !b || !a.iso || !b.iso || a.iso.slice(0, 7) === b.iso.slice(0, 7);
 const rowPad = (n) => (n <= 5 ? 19 : n <= 7 ? 15 : n <= 9 ? 11 : n <= 11 ? 8 : 5);
 const bandMeta = (cfg) => cfg.meta ?? [cfg.congName, cfg.month].filter(Boolean).join(" · ");
 
@@ -214,7 +216,7 @@ export function renderDateBoard(cfg) {
   const head = `<tr><th class="ch"></th>${columns.map((c) =>
     `<th class="ch" style="text-align:${c.align || "center"};padding-left:10px;padding-right:10px"><span class="in">${esc(c.label)}</span></th>`).join("")}</tr>`;
   const body = (cfg.rows || []).map((r, ri) =>
-    `<tr class="r${ri % 2 ? " alt" : ""}"><td class="lab"><div class="dl">${showWd ? `<span class="wd">${esc(r.date.weekday ?? weekdayOf(r.date.iso, cfg.lang))}</span>` : ""}${esc(r.date.label)}</div></td>` +
+    `<tr class="r${ri % 2 ? " alt" : ""}${ri && !sameMonth(cfg.rows[ri - 1].date, r.date) ? " month" : ""}"><td class="lab"><div class="dl">${showWd ? `<span class="wd">${esc(r.date.weekday ?? weekdayOf(r.date.iso, cfg.lang))}</span>` : ""}${esc(r.date.label)}</div></td>` +
     (r.span != null ? `<td class="cell info" colspan="${columns.length}">${esc(r.span)}</td>` : columns.map((c) => `<td class="cell"${c.align ? ` style="text-align:${c.align}"` : ""}>${cellHtml((r.cells || {})[c.key])}</td>`).join("")) + `</tr>`).join("");
   const cfs = cfg.compact ? "" : `;--cfs:${columns.length > 4 ? 13 : 15}px`;
   const table = `<table style="--accent:${accent}${cfs};--cpy:${rowPad((cfg.rows || []).length)}px">${colgroup}<thead>${head}</thead><tbody>${body}</tbody></table>`;

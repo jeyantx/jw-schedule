@@ -8,6 +8,7 @@
 import { api } from "../api.js";
 import { el, icon, modal, toast } from "../ui.js";
 import { getLang, t } from "../i18n.js";
+import { fitForPrint } from "./printFit.js";
 
 /* ---- image tight-crop + sharpen ----------------------------------------- */
 // The backend /image endpoint screenshots the HTML at a viewport `width`
@@ -110,6 +111,7 @@ async function shareBlob(blob, filename, mime, title) {
 /* ---- plain download paths ---------------------------------------------- */
 export async function exportPdf(html, filename = "schedule", { landscape = true, marginMm = 6 } = {}) {
   const b = busy(t("preparing"));
+  html = await fitForPrint(html, { landscape, marginMm });
   try {
     const blob = await api.pdf(html, { landscape, marginMm, filename });
     downloadBlob(blob, `${filename}.pdf`);
@@ -122,6 +124,7 @@ export async function exportPdf(html, filename = "schedule", { landscape = true,
 
 export async function exportImage(html, filename = "schedule", { width = 1120, contentWidth } = {}) {
   const b = busy(t("preparing"));
+  html = await fitForPrint(html, { page: false });
   try {
     const plan = imagePlan(html, contentWidth);
     const blob = await api.image(plan.html, { width: plan.width ?? width, fullPage: true, filename });
@@ -152,6 +155,7 @@ export function exportMenu({ getHtml, filename = "schedule", landscape = true, m
     catch (e) { b.update(e.message || "Export failed", "danger"); return; }
     // Resolve the content width once (may parse the freshly built html for CLM).
     const cw = typeof contentWidth === "function" ? contentWidth(html) : contentWidth;
+    html = await fitForPrint(html, { landscape, marginMm, page: kind.startsWith("pdf") });
     try {
       if (kind === "pdf-dl") {
         const blob = await api.pdf(html, { landscape, marginMm, filename });
