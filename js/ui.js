@@ -127,7 +127,16 @@ function overlayHost() {
 }
 // onClose (optional) fires exactly once, however the layer went away — action
 // button, ✕, backdrop click or Escape. Lets a caller treat dismissal as cancel.
+// The Wording screen draws pop-ups as pictures: whatever fn opens is handed back
+// instead of being shown.
+let grabbed = null;
+export function grabLayers(fn) {
+  const was = grabbed, got = grabbed = [];
+  try { fn(); } finally { grabbed = was; }
+  return got;
+}
 function openLayer(buildInner, onClose) {
+  if (grabbed) { const inner = buildInner(() => {}); grabbed.push(inner); return { close() {}, inner }; }
   const host = overlayHost();
   const overlay = el("div", { class: "overlay" });
   const opener = document.activeElement;
@@ -219,7 +228,7 @@ export function confirmDialog(message, { danger = true, confirm = t("delete") } 
 // items: [{ label, icon, onClick, danger, disabled, checked } | { heading } | "-" | null]
 // `checked` (true/false) shows a tick column instead of an icon.
 export function menu(anchor, items) {
-  document.querySelector(".menu-pop")?._close();
+  if (!grabbed) document.querySelector(".menu-pop")?._close();
   const pop = el("div", { class: "menu-pop", role: "menu" }, items.filter(Boolean).map((it) => it === "-"
     ? el("div", { class: "menu-sep" })
     : it.heading ? el("div", { class: "menu-head" }, it.heading)
@@ -238,6 +247,7 @@ export function menu(anchor, items) {
     else if (e.key === "ArrowDown") { e.preventDefault(); btns[(i + 1) % btns.length]?.focus(); }
     else if (e.key === "ArrowUp") { e.preventDefault(); btns[(i - 1 + btns.length) % btns.length]?.focus(); }
   };
+  if (grabbed) { grabbed.push(pop); return; }
   pop._close = close;
   document.body.append(pop);
   const r = anchor.getBoundingClientRect(), w = pop.offsetWidth, h = pop.offsetHeight;

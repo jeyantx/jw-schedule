@@ -20,9 +20,9 @@ const DICT = {
     inactive: "Not in this congregation", assignee: "Assignee", assistant: "Assistant", reader: "Reader",
     portions: "Student Portions", baptized: "Baptized", exempt: "Exempt", helper: "Helper", 
     all: "All", studentsOnly: "Students only", unbaptised: "Unbaptised", includeInactive: "Show those not in this congregation", count: "Count",
-    chairman: "Chairman", prayer: "Prayer", date: "Date", unassigned: "Unassigned",
+    chairman: "Chairman", date: "Date", unassigned: "Unassigned",
     thisWeek: "This week", nextWeek: "Next week", 
-    history: "Assignment history", partners: "Partners", lastAssigned: "Last assigned", never: "Never",
+    history: "Assignment history", partners: "Partners", lastAssigned: "Last assigned",
     saving: "Saving…", saved: "Saved", offline: "Offline", 
     addWeek: "Add week", duplicate: "Duplicate last", 
     // Student-portion bookkeeping — ND (Not Done) + volunteers
@@ -30,7 +30,7 @@ const DICT = {
     volunteer: "Volunteer", wasVolunteer: "Was a volunteer", isVolunteer: "Volunteered (last minute)",
     bibleReading: "Bible Reading",
     changeAssignment: "Change assignment",
-    reading: "Reading", pleaseConfirm: "Please confirm", clear: "Clear", useText: "use this text", noMatches: "No matches", undo: "Undo",
+    pleaseConfirm: "Please confirm", clear: "Clear", useText: "use this text", noMatches: "No matches", undo: "Undo",
     removed: "Removed", more: "More", assign: "Assign", overseer: "Group overseer", removedPerson: "(removed person)",
     retry: "Try again", serverDown: "Can't reach the server",
     serverDownHint: "Your schedules are safe on the server, but it isn't answering right now. Nothing has been deleted.",
@@ -61,9 +61,9 @@ const DICT = {
     inactive: "இந்தச் சபையில் இல்லை", assignee: "பொறுப்பாளர்", assistant: "உதவியாளர்", reader: "வாசிப்பாளர்",
     portions: "பயிற்சி பகுதிகள்", baptized: "ஞானஸ்நானம் பெற்றவர்", exempt: "விதிவிலக்கு", helper: "உதவி", 
     all: "அனைவரும்", studentsOnly: "மாணவர்கள் மட்டும்", unbaptised: "ஞானஸ்நானம் பெறாதவர்", includeInactive: "சபையில் இல்லாதவர்களையும் காட்டு", count: "எண்ணிக்கை",
-    chairman: "சேர்மன்", prayer: "ஜெபம்", date: "தேதி", unassigned: "நியமிக்கப்படவில்லை",
+    chairman: "சேர்மன்", date: "தேதி", unassigned: "நியமிக்கப்படவில்லை",
     thisWeek: "இந்த வாரம்", nextWeek: "அடுத்த வாரம்", 
-    history: "பணி வரலாறு", partners: "இணைந்தவர்கள்", lastAssigned: "கடைசி நியமனம்", never: "இல்லை",
+    history: "பணி வரலாறு", partners: "இணைந்தவர்கள்", lastAssigned: "கடைசி நியமனம்",
     saving: "சேமிக்கிறது…", saved: "சேமித்தது", offline: "ஆஃப்லைன்", 
     addWeek: "வாரம் சேர்", duplicate: "நகல் எடு", 
     // Student-portion bookkeeping — ND (Not Done) + volunteers
@@ -71,7 +71,7 @@ const DICT = {
     volunteer: "தானாக முன்வந்தவர்", wasVolunteer: "தானாக முன்வந்தார்", isVolunteer: "கடைசி நேரத்தில் தானாக முன்வந்தார்",
     bibleReading: "பைபிள் வாசிப்பு",
     changeAssignment: "நியமனத்தை மாற்று",
-    reading: "வாசிப்பு", pleaseConfirm: "உறுதிப்படுத்தவும்", clear: "அகற்று", useText: "இந்த உரையைப் பயன்படுத்து", noMatches: "பொருத்தம் இல்லை", undo: "செயல்தவிர்",
+    pleaseConfirm: "உறுதிப்படுத்தவும்", clear: "அகற்று", useText: "இந்த உரையைப் பயன்படுத்து", noMatches: "பொருத்தம் இல்லை", undo: "செயல்தவிர்",
     removed: "நீக்கப்பட்டது", more: "மேலும்", assign: "நியமி", overseer: "குழுக் கண்காணி", removedPerson: "(நீக்கப்பட்டவர்)",
     retry: "மீண்டும் முயற்சி", serverDown: "சேவையகத்தை அணுக முடியவில்லை",
     serverDownHint: "உங்கள் அட்டவணைகள் சேவையகத்தில் பாதுகாப்பாக உள்ளன; அது இப்போது பதிலளிக்கவில்லை. எதுவும் நீக்கப்படவில்லை.",
@@ -96,23 +96,37 @@ let lang = localStorage.getItem("jw_lang") || "ta";
 // Raw stored preference — used by the Settings UI to highlight the active choice.
 export const getStoredLang = () => lang;
 // UI / chrome language: "mixed" renders the English chrome, so it maps to "en".
-export const getLang = () => (lang === "mixed" ? "en" : lang);
+export const getLang = () => (marks ? marks.lang : lang === "mixed" ? "en" : lang);
 // Schedule-content language (tables, PDFs, weekly cards): Tamil in "mixed" mode,
 // otherwise identical to the UI language.
-export const getContentLang = () => (lang === "mixed" ? "ta" : getLang());
+export const getContentLang = () => (!marks && lang === "mixed" ? "ta" : getLang());
 export const setLang = (l) => { lang = l; localStorage.setItem("jw_lang", l); };
 // The congregation's own wording (meta.texts: { id: { ta, en } }), see views/texts.js.
 // Screen words have the id "t.<key>", schedule words the ids in words.js.
 let custom = {};
+// While the Wording screen draws its pictures (views/wordPictures.js), every word comes
+// out with invisible marks that say which one it is, in the language being shown.
+let marks = null;
+export const MARK = { open: "\uE000", close: "\uE001", base: 0xE100 };
+export function withMarks({ lang: shown, texts = custom }, fn) {
+  const was = [marks, custom], ids = [];
+  marks = { lang: shown, ids }; custom = texts || {};
+  try { return { out: fn(), ids }; } finally { [marks, custom] = was; }
+}
+export const marked = (id, text) => {
+  if (!marks) return text;
+  let i = marks.ids.indexOf(id); if (i < 0) i = marks.ids.push(id) - 1;
+  return MARK.open + String.fromCharCode(MARK.base + i) + text + MARK.close;
+};
 export const setTexts = (texts) => { custom = texts && typeof texts === "object" ? texts : {}; };
 export const customWord = (id, lng) => (custom[id] || {})[lng] || "";
 // A schedule's heading or label in the given language.
-export const word = (id, lng = getContentLang()) => customWord(id, lng) || (WORDS[id] || [id, id])[lng === "ta" ? 0 : 1];
+export const word = (id, lng = getContentLang()) => marked(id, customWord(id, lng) || (WORDS[id] || [id, id])[lng === "ta" ? 0 : 1]);
 // Audio / video parts are the congregation's own list, which boards.js knows.
 let partName = () => "";
 export const setPartNames = (fn) => { partName = fn; };
 export const roleLabel = (key, lng) => key.startsWith("av.") ? partName(key.slice(3), lng) || key : (WORDS[`role.${key}`] ? word(`role.${key}`, lng) : key);
-const say = (key, lng) => customWord(`t.${key}`, lng) || (DICT[lng] && DICT[lng][key]) || DICT.en[key] || key;
+const say = (key, lng) => marked(`t.${key}`, customWord(`t.${key}`, lng) || (DICT[lng] && DICT[lng][key]) || DICT.en[key] || key);
 // Chrome translation — follows the UI language.
 export const t = (key) => say(key, getLang());
 // Every screen word as [Tamil, English], before any change.

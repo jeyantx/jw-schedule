@@ -5,7 +5,7 @@ import { store } from "./store.js";
 import { onSessionEnded } from "./api.js";
 import { S, shiftMonth, monthName } from "./state.js";
 import { t, getLang, getStoredLang, setLang, customWord } from "./i18n.js";
-import { el, mount, icon, menu, seg } from "./ui.js";
+import { el, mount, icon, menu, seg, grabLayers } from "./ui.js";
 import { tile, kindColor } from "./features/kinds.js";
 import { logo } from "./features/logo.js";
 import { congLabel } from "./features/boards.js";
@@ -194,10 +194,15 @@ function renderShell() {
 
   S.go = (name) => router.go(name);
   S.refresh = () => renderView(router.current());
+  // the shell's own pieces, for the pictures on the Wording screen
+  S.drawMenu = () => el("aside", { class: "sidebar" }, sidebarNodes());
+  S.drawUserMenu = () => grabLayers(() => openUserMenu(el("button")))[0];
+  S.drawServerDown = serverDownScreen;
   let wording = JSON.stringify((store.get("meta") || {}).texts || {});
   store.subscribe(() => {
     const now = JSON.stringify((store.get("meta") || {}).texts || {});
     if (now !== wording) { wording = now; buildSidebar(); buildTabs(); }      // the menu's own words may have changed
+    if (S.keepView && S.keepView()) return dressShell(router.current());      // the Wording screen brings itself up to date
     renderView(router.current());
   });
   store.onSync(updateSync);
@@ -213,7 +218,8 @@ function renderShell() {
   });
 }
 
-function buildSidebar() {
+const buildSidebar = () => mount(els.sidebar, sidebarNodes());
+function sidebarNodes() {
   const nav = el("nav", { class: "side-nav", "aria-label": t("schedules") });
   NAV.forEach((section) => {
     const items = section.items.filter(canOpen);
@@ -234,7 +240,7 @@ function buildSidebar() {
     const on = els.shell.classList.toggle("rail"); localStorage.setItem("jw_rail", on ? "1" : "0"); label(); } });
   const label = () => { const on = els.shell.classList.contains("rail"); railBtn.title = t(on ? "expand" : "collapse"); railBtn.replaceChildren(icon(on ? "chevronRight" : "chevronLeft", 18), el("span", {}, t("collapse"))); };
   label();
-  mount(els.sidebar, cong, nav, railBtn, el("div", { class: "side-foot" }, langSwitch()));
+  return [cong, nav, railBtn, el("div", { class: "side-foot" }, langSwitch())];
 }
 
 // Phones: the four screens people open most, and everything else behind "More".
@@ -320,7 +326,7 @@ function renderView(name) {
   }
   // preserve scroll positions across S.refresh()/store re-renders of the SAME
   // view (inline edits) so the page doesn't jump; navigation resets scroll.
-  const keep = name === lastView; lastView = name;
+  const keep = name === lastView; lastView = name; S.keepView = null;
   if (!keep) els.content.scrollTop = 0;
   const saved = keep ? [...document.querySelectorAll(SCROLLERS)].map((n) => [n.scrollTop, n.scrollLeft]) : null;
   const win = keep ? [window.scrollX, window.scrollY] : null;

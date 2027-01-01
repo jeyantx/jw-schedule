@@ -4,11 +4,13 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 const { WORDS, WORD_GROUPS } = await import("../js/words.js");
-const { setTexts, word, t, roleLabel, screenWords, setLang } = await import("../js/i18n.js");
+const { setTexts, word, t, roleLabel, screenWords, setLang, withMarks } = await import("../js/i18n.js");
 const { ROLES, CLM_SECTIONS } = await import("../js/config.js");
 const { store } = await import("../js/store.js");
-const { withText, textGroups } = await import("../js/views/texts.js");
-const { weekendBoardHtml, roleBoardHtml, kindFields, pubLabel } = await import("../js/features/boards.js");
+const { withText, allTexts, twins } = await import("../js/views/texts.js");
+const { PLACES } = await import("../js/views/wordPictures.js");
+const { parseMarks, plain, idsIn } = await import("../js/features/wordMarks.js");
+const { weekendBoardHtml, roleBoardHtml, kindFields, pubLabel, fillTitle } = await import("../js/features/boards.js");
 const { buildClmHtml, clmTitle } = await import("../js/features/clmSheet.js");
 const { resolveMemberPubId } = await import("../js/views/dashboard.js");
 
@@ -22,12 +24,31 @@ test("every word has both languages, and every word the code asks for exists", (
   for (const m of src.matchAll(/\b(?:word|W)\("([\w.]+)"/g)) assert.ok(WORDS[m[1]] || /^\w+$/.test(m[1]), m[1]);
   for (const m of src.matchAll(/(?<![\w.])t\("(\w+)"\)/g)) assert.ok(screen[m[1]], `t("${m[1]}")`);
 });
-test("the screen lists every text once", () => {
-  const ids = textGroups().flatMap((g) => Object.keys(g.words));
-  assert.equal(new Set(ids).size, ids.length);
-  // audio / video parts are named on their own form
-  assert.equal(ids.length, Object.keys(WORDS).filter((k) => !/^av\.(?!heading)/.test(k)).length + Object.keys(screenWords()).length);
-  assert.ok(textGroups().every((g) => Object.values(g.words).every(Boolean)));
+test("every text that can be changed is known, and the places only name such texts", () => {
+  const all = allTexts();
+  assert.ok(Object.values(all).every((p) => p.length === 2 && p[0] && p[1]));
+  // audio / video parts are named on their own form; the sign-in texts stay as they are
+  assert.ok(!all["av.mixer"] && !all["t.noCong"] && all["sheet.title"] && all["t.save"]);
+  for (const p of PLACES) { assert.ok(p.pictures.length); for (const [id, where] of Object.entries(p.more || {})) assert.ok(all[id] && where[0] && where[1], id); }
+  assert.equal(new Set(PLACES.map((p) => p.id)).size, PLACES.length);
+});
+test("marked words: which word each piece of a picture is, and nothing left behind", () => {
+  setLang("en"); setTexts(null);
+  const { out, ids } = withMarks({ lang: "ta", texts: { "weekend.speaker": { ta: "உரையாளர்" } } }, () => [`1. ${word("weekend.speaker")}`, t("save"), word("weekend.speaker", "en")]);
+  assert.deepEqual(parseMarks(out[0], ids), ["1. ", { id: "weekend.speaker", parts: ["உரையாளர்"] }]);
+  assert.deepEqual([idsIn(out[1], ids), plain(out[1]), plain(out[2])], [["t.save"], "சேமி", "Speaker"]);
+  assert.equal(word("weekend.speaker"), "Speaker"); assert.equal(t("save"), "Save");   // back to normal afterwards
+  // a word inside another one: the sheet's heading inside its title
+  const s = withMarks({ lang: "en" }, () => fillTitle(word("print.title"), { name: "Town", schedule: word("weekend.heading") }));
+  assert.deepEqual(parseMarks(s.out, s.ids), [{ id: "print.title", parts: ["Town — ", { id: "weekend.heading", parts: ["Weekend meeting"] }] }]);
+  assert.throws(() => withMarks({ lang: "ta" }, () => { throw new Error("x"); })); assert.equal(t("save"), "Save"); setLang("ta");
+});
+test("the same word elsewhere is offered only while it still differs", () => {
+  const all = { a: ["சேர்மன்", "Chairman"], b: ["சேர்மன்", "Chairman"], c: ["ஜெபம்", "Chairman"] };
+  assert.deepEqual(twins(all, {}, "a", "ta"), []);
+  assert.deepEqual(twins(all, { a: { ta: "தலைவர்" } }, "a", "ta"), ["b"]);
+  assert.deepEqual(twins(all, { a: { ta: "தலைவர்" }, b: { ta: "தலைவர்" } }, "a", "ta"), []);
+  assert.deepEqual(twins(all, { a: { en: "Host" } }, "a", "en"), ["b", "c"]);
 });
 test("one edit: saved per language, blank or the original removes it", () => {
   let x = withText({}, "sheet.prayer", "ta", "  பிரார்த்தனை ", "ஜெபம்");

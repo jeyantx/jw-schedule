@@ -79,7 +79,7 @@ export function renderPublishers() {
 const roleList = (p, lang) => ROLES.filter((r) => (p.roles || []).includes(r.key)).map((r) => roleLabel(r.key, lang)).join(", ");
 
 /* ---- Add / edit --------------------------------------------------------- */
-function openEdit(pub) {
+export function openEdit(pub) {
   const lang = getLang(), L = (ta, en) => (lang === "ta" ? ta : en);
   const draft = pub ? JSON.parse(JSON.stringify(pub)) : { id: uid("p"), name: "", nameEn: "", gender: "brother", groupId: "", roles: [], active: true, baptized: true };
   draft.roles = draft.roles || [];

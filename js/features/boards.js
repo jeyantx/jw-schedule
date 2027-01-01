@@ -16,7 +16,7 @@
 // }
 // ============================================================================
 import { store } from "../store.js";
-import { getContentLang, word, customWord, setPartNames } from "../i18n.js";
+import { getContentLang, word, customWord, marked, setPartNames } from "../i18n.js";
 import { WORDS } from "../words.js";
 import { fmtDate, monthName } from "../state.js";
 import { renderRoleBoard, renderDateBoard, renderCards, resolveTheme } from "./boardTemplate.js";
@@ -129,12 +129,11 @@ export function kindFields(kind, prefs = sheetPrefs(), fieldLang = getContentLan
     });
     case "cleaning": {
       const f = prefs.cleaningFormat;
-      const partA = customWord("cleaning.partA", fieldLang) || prefs.cleaningPartA || W("partA");
-      const partB = customWord("cleaning.partB", fieldLang) || prefs.cleaningPartB || W("partB");
+      const job = (id, old) => (!customWord(`cleaning.${id}`, fieldLang) && old ? marked(`cleaning.${id}`, old) : W(id));
       const rows = f === "group" || f === "group-incharge"
         ? [{ key: "partA", icon: "sparkle", label: W("group"), type: "group" }]
-        : [{ key: "partA", icon: "broom", label: partA, type: "group" },
-           { key: "partB", icon: "droplet", label: partB, type: "group" }];
+        : [{ key: "partA", icon: "broom", label: job("partA", prefs.cleaningPartA), type: "group" },
+           { key: "partB", icon: "droplet", label: job("partB", prefs.cleaningPartB), type: "group" }];
       if (f.endsWith("incharge")) rows.push({ key: "incharge", icon: "chair", label: W("incharge"), type: "person", role: "cleaning.incharge" });
       return rows;
     }
