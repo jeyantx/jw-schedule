@@ -39,7 +39,8 @@
 .side-rail:hover { color: var(--text); background: var(--surface-2); }
 .side-foot { display: none; }
 @media (min-width: 901px) {
-  .rail .side-brand { padding: 0; justify-content: center; }
+  .rail .side-brand { padding: 0; gap: 0; justify-content: center; }
+  .rail .side-brand > i { display: none !important; }
   .rail :is(.side-name, .side-brand > i, .nav-t, .side-rail span) { display: none; }
   .rail .side-group { height: 1px; margin: 12px 8px; background: var(--border); } .rail .side-group span { display: none; }
   .rail .nav-item { position: relative; justify-content: center; padding: 0; }
