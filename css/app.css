@@ -351,7 +351,7 @@ table.tbl tbody tr:last-child td { border-bottom: 0; }
 }
 @media (max-width: 700px) {
   .toolbar-r { width: 100%; } .toolbar-r .btn:not(.btn-icon) { flex: 1 1 auto; height: 42px; } .toolbar-r .btn-icon { height: 42px; width: 42px; }
-  .clm-view .toolbar-r { gap: 6px; } .clm-view .toolbar-r .btn:not(.btn-icon) { padding: 0 5px; } .clm-view .toolbar-r .btn:not(.btn-icon) i { display: none; }
+  .clm-view .toolbar-r { gap: 6px; flex-wrap: wrap; } .clm-view .toolbar-r .btn.fill { order: 9; flex: 1 0 100%; } .clm-view .toolbar-r .btn:not(.btn-icon) { padding: 0 5px; } .clm-view .toolbar-r .btn:not(.btn-icon):not(.fill) i { display: none !important; }
   .input.search { width: 100%; } .filters { width: 100%; } .filters .select.auto { flex: 1 1 42%; }
   /* a schedule row becomes a small card: date on top, then label and value */
   .board { border: 0; background: none; border-radius: 0; overflow: visible; }

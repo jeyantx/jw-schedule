@@ -90,7 +90,7 @@ export function renderClm() {
   /* -- toolbar: the everyday actions as buttons, the rest under "More" -- */
   const addBtn = el("button", { class: "btn", onClick: () => chooseAdd(defaultDate()) }, icon("plus", 16), t("addWeek"));
   const helperBtn = el("button", { class: "btn", onClick: openHelper }, icon("userCheck", 16), t("helper"));
-  const autoBtn = el("button", { class: "btn", disabled: autofillRunning, onClick: () => fillMonth() }, icon("wand", 16), L("பயிற்சிப் புத்தகத்திலிருந்து நிரப்பு", "Fill from workbook"));
+  const autoBtn = el("button", { class: "btn fill", disabled: autofillRunning, onClick: () => fillMonth() }, icon("wand", 16), L("பயிற்சிப் புத்தகத்திலிருந்து நிரப்பு", "Fill from workbook"));
   const pdfBtn = el("button", { class: "btn btn-primary", onClick: doExport }, icon("share", 16), lang === "ta" ? "ஏற்றுமதி" : "Export");
   const moreBtn = el("button", { class: "btn btn-icon", title: t("more"), "aria-label": t("more"), onClick: () => menu(moreBtn, [
     { label: t("duplicate"), icon: "copy", onClick: duplicateLast },
