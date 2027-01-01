@@ -6,6 +6,7 @@ import { store } from "../store.js";
 import { api } from "../api.js";
 import { en, getLang, t } from "../i18n.js";
 import { el, icon, toast, modal } from "../ui.js";
+import { logo } from "../features/logo.js";
 import { CONFIG } from "../config.js";
 
 // One button, nothing to type: Google says who you are, the server checks it.
@@ -16,7 +17,7 @@ export function renderLogin(onAuthed, { again = false } = {}) {
   const slot = el("div", { class: "g-slot" }, el("span", { class: "spinner" }));
   const note = el("p", { class: "hint g-note", role: "status" });
   const card = el("div", { class: "auth-card" },
-    el("img", { class: "auth-logo", src: "assets/icon.svg", alt: "" }),
+    logo(56),
     el("h1", {}, again ? L("மீண்டும் உள்நுழையவும்", "Please sign in again") : L("அட்டவணை", "Schedule")),
     el("p", { class: "hint" }, again ? L("உங்கள் அட்டவணைகளும் சேமிக்காத மாற்றங்களும் பத்திரமாக உள்ளன.", "Your schedules and any unsaved changes are safe.") : L("சபை கூட்டங்களின் அட்டவணை", "Congregation scheduling")),
     slot, note,
@@ -64,7 +65,7 @@ async function setupGoogle(slot, signIn) {
 
 export function renderCongPicker(afterAuth) {
   const card = el("div", { class: "auth-card" },
-    el("img", { class: "auth-logo", src: "assets/icon.svg", alt: "" }),
+    logo(56),
     el("h1", {}, en("noCong")),
     el("p", { class: "hint" }, en("noCongHint")),
     store.email ? el("p", { class: "who-am-i" }, store.email) : null,

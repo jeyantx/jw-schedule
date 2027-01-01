@@ -119,3 +119,8 @@ input[type="checkbox"] { width: 17px; height: 17px; accent-color: var(--accent);
    translate in BOTH frames so the modal only fades + rises in place. */
 @keyframes pop-in-center { from { opacity: 0; transform: translate(-50%, calc(-50% + 10px)) scale(0.98); } to { opacity: 1; transform: translate(-50%, -50%); } }
 @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
+
+/* ---- App mark: outlined on light screens, plain on dark ---- */
+.logo { display: block; flex: none; line-height: 0; }
+.logo .p { fill: #fff; } .logo .e { stroke: #1d5b86; } .logo .t { stroke: #1d5b86; } .logo .r { fill: #14212a; }
+[data-theme="dark"] .logo .e { stroke: none; } [data-theme="dark"] .logo .r { fill: #b9c8d1; }

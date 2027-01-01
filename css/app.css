@@ -7,7 +7,7 @@
 /* ---- Sign-in ------------------------------------------------------------- */
 .auth-wrap { height: 100dvh; display: grid; place-items: center; padding: var(--sp-4); background: var(--bg); }
 .auth-card { width: 100%; max-width: 380px; padding: 32px 28px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-xl); }
-.auth-logo { width: 52px; height: 52px; display: block; margin-bottom: 18px; }
+.auth-card > .logo { margin: 0 0 16px -2px; }
 .auth-card h1 { font-size: var(--fs-2xl); }
 .auth-card p.hint { margin-top: 4px; }
 
@@ -19,7 +19,6 @@
 .sidebar { display: flex; flex-direction: column; min-height: 0; background: var(--surface); border-right: 1px solid var(--border); }
 .side-brand { display: flex; align-items: center; gap: 11px; height: 60px; flex: none; padding: 0 14px; text-align: left; border-bottom: 1px solid var(--border); }
 .side-brand:hover:not(:disabled), .side-brand[aria-expanded="true"] { background: var(--surface-2); }
-.side-brand img { width: 34px; height: 34px; flex: none; }
 .side-brand > i { color: var(--text-3); flex: none; }
 .side-name { flex: 1; min-width: 0; line-height: 1.25; }
 .side-name b { display: block; font-size: var(--fs-lg); font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

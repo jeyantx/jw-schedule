@@ -7,6 +7,7 @@ import { S, shiftMonth, monthName } from "./state.js";
 import { t, getLang, getStoredLang, setLang } from "./i18n.js";
 import { el, mount, icon, menu, seg } from "./ui.js";
 import { tile, kindColor } from "./features/kinds.js";
+import { logo } from "./features/logo.js";
 import { congLabel } from "./features/boards.js";
 import { Router } from "./router.js";
 
@@ -161,7 +162,7 @@ function loadingScreen() {
   bootStatusEl = el("span", {}, bootMsg("signin"));
   return el("div", { class: "center", style: { height: "100dvh" } },
     el("div", { style: { display: "flex", flexDirection: "column", alignItems: "center", gap: "14px", textAlign: "center" } },
-      el("img", { src: "assets/icon.svg", alt: "", style: { width: "56px", height: "56px", borderRadius: "14px" } }),
+      logo(60),
       el("div", { style: { fontWeight: 800, fontSize: "var(--fs-lg)" } }, t("app")),
       el("div", { class: "row", style: { gap: "9px", color: "var(--text-3)", fontSize: "var(--fs-sm)" } },
         el("span", { class: "spinner" }), bootStatusEl)));
@@ -169,7 +170,7 @@ function loadingScreen() {
 
 function serverDownScreen() {
   return el("div", { class: "auth-wrap" }, el("div", { class: "auth-card" },
-    el("img", { class: "auth-logo", src: "assets/icon.svg", alt: "" }),
+    logo(56),
     el("h1", {}, t("serverDown")), el("p", { class: "hint" }, t("serverDownHint")),
     el("button", { class: "btn btn-primary", style: { width: "100%", marginTop: "18px" }, onClick: () => afterAuth() }, t("retry")),
     el("button", { class: "btn", style: { width: "100%", marginTop: "8px" }, onClick: () => { store.signOut(); location.reload(); } }, t("signOut"))));
@@ -220,7 +221,7 @@ function buildSidebar() {
   });
   const many = store.memberships.length > 1 || store.isOwner();
   const cong = el("button", { class: "side-brand", type: "button", title: congLabel(getLang()), onClick: () => openCongMenu(cong), disabled: !many },
-    el("img", { src: "assets/icon.svg", alt: "" }),
+    logo(36),
     el("span", { class: "side-name" }, el("b", { class: "ta" }, congLabel(getLang())), el("small", {}, t("tagline"))), many ? icon("chevronDown", 16) : null);
   const railBtn = el("button", { class: "side-rail", type: "button", onClick: () => {
     const on = els.shell.classList.toggle("rail"); localStorage.setItem("jw_rail", on ? "1" : "0"); label(); } });
