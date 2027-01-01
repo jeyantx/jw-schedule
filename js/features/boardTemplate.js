@@ -100,6 +100,7 @@ tr.r:last-child td{border-bottom:none}
 .cell{font-size:var(--cfs);font-weight:600;text-align:center;overflow-wrap:break-word;word-break:normal}
 .cell .no{display:inline-block;min-width:22px;padding:1px 6px;margin-right:7px;border-radius:99px;background:color-mix(in srgb,var(--accent) 12%,#fff);color:var(--accent);font-size:12px;font-weight:700;text-align:center}
 .cell .hint{display:block;font-size:11px;color:${T.muted};font-weight:600;margin-top:1px}
+.cell.info{padding:16px 22px;text-align:center;white-space:pre-line;font-size:14px;font-weight:700;line-height:1.5;color:var(--accent);background:color-mix(in srgb,var(--accent) 7%,#fff)!important}
 .foot{padding:12px 22px 2px;font-size:12px;color:${T.muted}}
 .foot b{color:${T.text}}
 .guide{display:flex;gap:8px;align-items:flex-start;margin-top:6px;font-style:italic}
@@ -196,7 +197,7 @@ export function renderDateBoard(cfg) {
     `<th class="ch" style="text-align:${c.align || "center"};padding-left:10px;padding-right:10px"><span class="in">${esc(c.label)}</span></th>`).join("")}</tr>`;
   const body = (cfg.rows || []).map((r, ri) =>
     `<tr class="r${ri % 2 ? " alt" : ""}"><td><div class="dl">${showWd ? `<span class="wd">${esc(r.date.weekday ?? weekdayOf(r.date.iso, cfg.lang))}</span>` : ""}${esc(r.date.label)}</div></td>` +
-    columns.map((c) => `<td class="cell"${c.align ? ` style="text-align:${c.align}"` : ""}>${cellHtml((r.cells || {})[c.key])}</td>`).join("") + `</tr>`).join("");
+    (r.span != null ? `<td class="cell info" colspan="${columns.length}">${esc(r.span)}</td>` : columns.map((c) => `<td class="cell"${c.align ? ` style="text-align:${c.align}"` : ""}>${cellHtml((r.cells || {})[c.key])}</td>`).join("")) + `</tr>`).join("");
   // many rows (e.g. a bi-monthly weekend span of 9-10 Sundays) → tighter row
   // padding so the board still fits one A4 page vertically
   const cpy = (cfg.rows || []).length > 8 ? ";--cpy:8px" : "";
@@ -214,6 +215,7 @@ export function renderBoardCard(cfg) {
   const width = cfg.width || 420;
   const rows = (cfg.fields || []).map((f, i) => {
     const v = Array.isArray(f.value) ? f.value.map(esc).join("<br>") : esc(f.value);
+    if (f.wide) return `<tr class="r"><td class="cell info" colspan="2">${v}</td></tr>`;
     return `<tr class="r${i % 2 ? " alt" : ""}"><td style="width:45%"><div class="rl"><span>${esc(f.label)}</span></div></td><td class="cell" style="text-align:left;padding-left:2px">${v}</td></tr>`;
   }).join("");
   const dateLine = `<tr><td colspan="2" style="padding:10px 22px 8px;border-bottom:1.5px solid ${T.grid}">` +

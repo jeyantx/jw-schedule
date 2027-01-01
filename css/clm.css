@@ -1,142 +1,143 @@
 /* ============================================================================
-   CLM SHEET  —  the month grid, matched to the printed workbook layout.
-   Shared by the on-screen editor and the exported (PDF) HTML.
+   MIDWEEK SHEET (on screen) — same design as the printed sheet: photo + tinted
+   date block, tinted label column, solid section icon with a colour-outlined
+   title, ruled name rows. Editing controls stay hidden until hover/focus.
+
+   Every week card is a SUBGRID of the month grid, so chairman, section bands and
+   prayers line up across the whole month even when weeks differ in part count.
    ========================================================================== */
-.clm-toolbar { display: flex; align-items: center; gap: var(--sp-3); flex-wrap: wrap; margin-bottom: var(--sp-4); }
+.clm-view { max-width: 1680px; }
+.clm-sheet {
+  --line: #9a9a9a; --hair: #d4d4d4; --paper: #fff; --ink: #111;
+  --label-w: 84px; --font-sans: var(--font-sheet); --font-tamil: var(--font-sheet);   /* same face as the printed sheet */
+  background: var(--paper); color: var(--ink); font-family: var(--font-sheet);
+  border: 1px solid var(--border); border-radius: var(--r-lg);
+  padding: 26px 24px 22px;
+}
+.clm-title { text-align: center; font-weight: 700; font-size: 1.06rem; line-height: 1.5; margin-bottom: 20px; text-wrap: balance; }
+.clm-title span { display: block; }
 
-.clm-scroll { overflow-x: auto; padding-bottom: var(--sp-3); }
-.clm-sheet { font-family: var(--font-tamil); }
-.clm-title { text-align: center; font-weight: 800; font-size: var(--fs-lg); color: var(--text); }
-.clm-sub { text-align: center; font-weight: 700; font-size: var(--fs-sm); color: var(--text-3); margin: 2px 0 var(--sp-4); }
+.clm-scroll { overflow-x: auto; margin: 0 -24px; padding: 0 24px 6px; scroll-padding: 24px; }
+.clm-grid {
+  display: grid; grid-auto-flow: column; grid-auto-columns: minmax(250px, 1fr); column-gap: 18px;
+  /* head · chairman · prayer · [section, band] ×3 · study · reader · prayer */
+  grid-template-rows: auto auto auto auto auto auto auto auto auto auto auto auto;
+  width: 100%;
+}
+.clm-week { display: grid; grid-row: 1 / -1; grid-template-rows: subgrid; min-width: 0;
+  font-size: 0.875rem; line-height: 1.35; }
 
-.clm-grid { display: grid; gap: var(--sp-3); grid-auto-flow: column; grid-auto-columns: minmax(280px, 1fr); }
-/* On-screen only (inside .clm-scroll): laptops have room, so widen the week
-   columns responsively to stop typical Tamil names wrapping. Horizontal scroll
-   is preserved. The print/PDF template keeps the compact 280px column above. */
-.clm-scroll .clm-grid { grid-auto-columns: minmax(clamp(360px, 30vw, 480px), 1fr); }
-@media (max-width: 760px) { .clm-scroll .clm-grid { grid-auto-columns: minmax(92vw, 1fr); } }
-.clm-week { border: 1px solid var(--border); border-radius: var(--r-md); overflow: hidden; background: var(--surface); display: flex; flex-direction: column; }
-.clm-week-head { background: var(--surface-2); padding: 10px; text-align: center; font-weight: 800; font-size: var(--fs-sm); border-bottom: 1px solid var(--border); display: flex; align-items: center; justify-content: center; gap: 8px; }
+/* ---- photo + date ---- */
+.clm-week-head { container-type: inline-size; position: relative; display: grid; grid-template-columns: 74px 1fr; height: 77px; margin-bottom: 11px;
+  border: 1.5px solid var(--line); background: var(--tint); }
+.clm-photo { border-right: 1.5px solid var(--line); overflow: hidden; display: grid; place-items: center; color: color-mix(in srgb, var(--ink) 35%, transparent); }
+.clm-photo img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.clm-date { display: grid; place-items: center; text-align: center; font-weight: 700; font-size: clamp(0.8rem, 5.5cqi, 1.05rem); padding: 0 20px; }
+.clm-wk-btn { position: absolute; top: 4px; right: 4px; width: 26px; height: 26px; display: grid; place-items: center;
+  border-radius: var(--r-sm); color: color-mix(in srgb, var(--ink) 60%, transparent); transition: background var(--dur) var(--ease); }
+.clm-wk-btn:hover, .clm-wk-btn[aria-expanded="true"] { background: color-mix(in srgb, var(--ink) 10%, transparent); color: var(--ink); }
 
-/* Issue 1 — a week's pastel tint (w.tint) is painted as the header background.
-   That pastel is always LIGHT, so the theme's own text/icon colours (which are
-   LIGHT in dark mode — including system/auto dark, which sets NO data-theme
-   attribute) become invisible on it. Force a fixed DARK ink on the whole tinted
-   head with a LITERAL colour at higher specificity: this beats the var(--text)-
-   based defaults in every theme (light, explicit dark, AND system dark) and at
-   every breakpoint, without depending on a [data-theme] attribute that auto-dark
-   never sets. Reported on mobile. */
-.clm-week-head.tinted,
-.clm-week-head.tinted .clm-date,
-.clm-week-head.tinted .btn { color: #1f2937; }
-.clm-week-head.tinted .btn i,
-.clm-week-head.tinted .clm-date i { color: #1f2937; }        /* svg stroke=currentColor */
-.clm-week-head.tinted .clm-date:hover, .clm-week-head.tinted .clm-date:focus-visible,
-.clm-week-head.tinted .btn:hover, .clm-week-head.tinted .btn:focus-visible {
-  color: #1f2937; background: rgba(0, 0, 0, 0.06); }
-.clm-week-head.tinted .muted, .clm-week-head.tinted .hint { color: rgba(31, 41, 55, 0.72); }
+/* ---- rows ---- */
+.clm-line, .clm-part { position: relative; display: grid; grid-template-columns: var(--label-w) minmax(0, 1fr); min-height: 31px;
+  border-inline: 1.5px solid var(--line); border-bottom: 1px solid var(--hair); background: var(--paper); }
+.clm-line.first { border-top: 1.5px solid var(--line); min-height: 38px; }
+.clm-line.reader { min-height: 38px; }
+.clm-line.last { border-bottom: 1.5px solid var(--line); min-height: 52px; }
+.clm-line .lbl { display: flex; align-items: center; justify-content: flex-end; text-align: right; padding: 2px 6px;
+  font-size: 0.8125rem; background: var(--tint); border-right: 1.5px solid var(--line); }
+.clm-part { grid-template-columns: 32px calc(var(--label-w) - 32px) minmax(0, 1fr) auto; }
+.clm-part .no, .clm-part .min { display: flex; align-items: center; justify-content: center; background: var(--tint); }
+.clm-part .no { font-weight: 700; }
+.clm-part .min { font-size: 0.8rem; white-space: nowrap; border-right: 1.5px solid var(--line); padding: 0 4px 0 0; }
+.clm-part .min .input { width: 42px; height: 24px; padding: 0 4px; font-size: 0.78rem; text-align: center; }
 
-.clm-line { display: grid; grid-template-columns: 74px 1fr; gap: 8px; align-items: center; padding: 6px 10px; border-bottom: 1px solid var(--border); font-size: var(--fs-sm); }
-.clm-line .lbl { color: var(--text-3); font-weight: 600; font-size: var(--fs-xs); }
+/* A band's parts share its height equally; the tallest week sets the band. */
+.clm-band { display: grid; grid-auto-rows: 1fr; min-height: 0; }
+.clm-band.treasures .clm-part { min-height: 33px; }
+.clm-band.apply .clm-part { min-height: 54px; }
+.clm-band.living .clm-part { min-height: 46px; }
+.clm-band.tail .clm-part { min-height: 46px; }
+.clm-band.tail .clm-part { border-bottom-color: transparent; }
+.clm-band.tail.no-reader { grid-row: span 2; }
+.clm-band.tail.no-reader .clm-part { border-bottom-color: var(--hair); }
+.clm-band:empty { border-inline: 1.5px solid var(--line); border-bottom: 1px solid var(--hair); }
 
-/* calm section bands: soft tinted wash + section colour as TEXT + a 3px rule
-   on the left, instead of the old solid saturated fills with white text */
-.clm-sec { padding: 6px 10px; font-weight: 800; font-size: var(--fs-xs); display: flex; align-items: center; gap: 8px; letter-spacing: 0.01em;
-  color: var(--sec); background: color-mix(in srgb, var(--sec) 10%, transparent); border-left: 3px solid var(--sec); }
-.clm-sec i { font-size: 1rem; }
-/* Official WOL section icons (js/features/clmIcons.js): inherit band color, sit on the text baseline. */
-.clm-wol-icon { flex: none; align-self: center; }
+/* ---- section headings ---- */
+.clm-sec { --sec: #3c7f8b; container-type: inline-size; position: relative; display: grid; grid-template-columns: 34px 1fr; height: 33px; background: var(--paper); border: 1.5px solid var(--sec); }
+.clm-sec.apply { --sec: #d08c00; }
+.clm-sec.living { --sec: #bf2f13; }
+.clm-sec-icon { display: grid; place-items: center; background: var(--sec); color: #fff; }
 .clm-wol-icon svg { width: 100%; height: 100%; display: block; }
-.clm-sec.treasures { --sec: var(--sec-treasures); }
-.clm-sec.apply { --sec: var(--sec-apply); }
-.clm-sec.living { --sec: var(--sec-living); }
+.clm-sec-name { display: grid; place-items: center; text-align: center; font-weight: 700; font-size: clamp(0.62rem, 3.95cqi, 0.9rem); line-height: 1.1; white-space: nowrap; color: var(--sec); padding: 0 2px; }
+.clm-sec-add { position: absolute; right: 4px; top: 4px; width: 22px; height: 22px; display: grid; place-items: center;
+  border-radius: var(--r-sm); color: var(--sec); background: var(--paper); opacity: 0; transition: opacity var(--dur) var(--ease), background var(--dur) var(--ease); }
+.clm-sec-add:hover { background: color-mix(in srgb, var(--sec) 16%, var(--paper)); }
 
-.clm-part { display: grid; grid-template-columns: 20px 56px 1fr 22px; gap: 8px; align-items: start; padding: 6px 10px; border-bottom: 1px solid var(--border); font-size: var(--fs-sm); }
-.clm-part .no { font-weight: 800; text-align: center; color: var(--text-2); padding-top: 5px; }
-.clm-part .min { color: var(--text-3); font-size: var(--fs-xs); white-space: nowrap; padding-top: 5px; }
-.clm-part .rm { align-self: start; color: var(--text-3); border-radius: 4px; padding: 3px 5px; font-size: 13px; line-height: 1; opacity: 0; transition: opacity var(--dur) var(--ease); }
-.clm-part:hover .rm { opacity: 0.6; }
-.clm-part .rm:hover { opacity: 1; color: var(--danger); background: var(--danger-soft); }
-.clm-part .who { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
-.clm-week > *:last-child { border-bottom: none; }
+/* ---- names ---- */
+.clm-week .who { display: flex; flex-direction: column; justify-content: space-evenly; min-width: 0; padding: 2px 4px 2px 8px; }
+.cell { display: block; width: fit-content; max-width: 100%; padding: 2px 5px; border-radius: var(--r-sm); overflow-wrap: anywhere;
+  transition: background var(--dur) var(--ease); }
+.cell[role="button"] { cursor: pointer; }
+.cell[role="button"]:hover { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.clm-part .min.cell { width: auto; max-width: none; border-radius: 0; padding: 0 4px 0 0; }
+.clm-part .min.cell[role="button"]:hover { background: color-mix(in srgb, var(--accent) 14%, var(--tint)); }
+.cell.empty { color: color-mix(in srgb, var(--ink) 48%, transparent); font-size: 0.8rem; }
+/* an unused assistant slot takes no room until the row is in use */
+.cell.assistant.empty { display: none; }
+.clm-part:hover .cell.assistant.empty, .clm-part:focus-within .cell.assistant.empty { display: block; }
+/* small marker after the name: amber = not marked for this role, grey = has another part this week */
+.cell.dup::after, .cell.warn::after { content: ""; display: inline-block; width: 6px; height: 6px; margin-left: 6px; border-radius: 50%; vertical-align: middle; background: color-mix(in srgb, var(--ink) 32%, transparent); }
+.cell.warn::after { background: #d97706; }
+.clm-week .combo { min-width: 0; margin: 1px 0; }
+.clm-week .combo .input { height: 26px; padding: 2px 6px; font-size: 0.8125rem; border-radius: var(--r-sm); }
 
-/* ghost week — a midweek date with no saved record yet (UI-only) */
-.clm-week.ghost { border-style: dashed; background: transparent; cursor: pointer; }
-.clm-week.ghost .clm-week-head { background: transparent; color: var(--text-3); border-bottom-style: dashed; font-style: italic; }
-.clm-week.ghost .ghost-add { flex: 1; min-height: 120px; display: flex; align-items: center; justify-content: center; gap: 8px; color: var(--text-3); font-weight: 600; font-size: var(--fs-sm); }
-.clm-week.ghost:hover, .clm-week.ghost:focus-visible { border-color: var(--accent); }
-.clm-week.ghost:hover .ghost-add, .clm-week.ghost:hover .clm-week-head { color: var(--accent); }
+/* volunteer: italic + V · ND: struck-through record under the part */
+.cell.vol { font-style: italic; }
+.vol-mark { font-size: 0.62em; font-weight: 800; color: var(--accent); margin-left: 2px; vertical-align: super; line-height: 0; }
+.nd-marks { display: flex; flex-wrap: wrap; gap: 3px; padding: 0 4px 2px; }
+.nd-chip { padding: 0 5px; border-radius: var(--r-sm); font-size: 0.7rem; cursor: pointer; text-decoration: line-through;
+  color: color-mix(in srgb, var(--ink) 62%, transparent); background: color-mix(in srgb, var(--ink) 7%, transparent); }
+.nd-chip.vol { font-style: italic; }
+.nd-chip:hover { color: var(--danger); }
 
-/* ghost "no meeting" dismiss (Issue 3): marks the date memorial/convention so no
-   ghost/auto-fill week is created for it. */
-.clm-week.ghost .clm-week-head { position: relative; }
-.ghost-skip { position: absolute; right: 6px; top: 50%; transform: translateY(-50%);
-  appearance: none; background: transparent; border: 0; cursor: pointer; padding: 3px;
-  border-radius: var(--r-sm); color: var(--text-3); display: inline-flex; opacity: 0.45;
-  transition: opacity var(--dur) var(--ease), color var(--dur) var(--ease), background var(--dur) var(--ease); }
-.clm-week.ghost:hover .ghost-skip, .ghost-skip:focus-visible { opacity: 1; outline: none; }
-.ghost-skip:hover { color: var(--danger); background: var(--danger-soft); opacity: 1; }
-
-/* skipped (no-meeting) date — a slim muted strip in place of a full ghost card,
-   with a restore (+) action (Issue 3). align-self keeps it short inside the
-   column-flow grid instead of stretching to a full week's height. */
-.clm-skip-strip { align-self: start; display: flex; align-items: center; gap: 6px;
-  padding: 9px 12px; border: 1px dashed var(--border); border-radius: var(--r-md);
-  background: var(--surface-2); color: var(--text-3); font-size: var(--fs-sm); font-weight: 600; }
-.clm-skip-strip .clm-skip-note { font-weight: 500; font-style: italic; }
-
-/* read-only notes preview above the grid (Issue 4) — mirrors what will print. */
-.clm-notes-view { display: flex; flex-wrap: wrap; align-items: baseline; gap: 5px 12px;
-  margin-bottom: var(--sp-4); padding: 9px 12px; border-radius: var(--r-md);
-  background: var(--surface-2); border: 1px solid var(--border); font-size: var(--fs-sm); }
-.clm-notes-view .clm-notes-lbl { font-weight: 700; color: var(--text-2); }
-.clm-notes-view .clm-note-item { color: var(--text-3); }
-
-/* editable cells — display span and swapped-in editor share the same 28px
-   footprint so entering/leaving edit mode never shifts the layout */
-.cell {
-  border: 1px dashed transparent; border-radius: var(--r-sm); padding: 3px 6px; min-height: 28px;
-  cursor: pointer; transition: background var(--dur) var(--ease), border-color var(--dur) var(--ease);
-  font-weight: 600; font-size: var(--fs-sm); line-height: 20px; display: block; box-sizing: border-box;
+/* ---- per-part tools (type code, remove, insert) ---- */
+.clm-part .tools { display: flex; align-items: center; justify-content: center; }
+.type-chip { appearance: none; width: 28px; margin-right: 3px; height: 18px; padding: 0; text-align: center; text-align-last: center; border: 0; border-radius: var(--r-sm); background: transparent;
+  font: 600 0.66rem/18px var(--font-sans); color: color-mix(in srgb, var(--ink) 52%, transparent); cursor: pointer; }
+.type-chip:hover { background: color-mix(in srgb, var(--ink) 8%, transparent); color: var(--ink); }
+.type-chip.static { cursor: default; background: none; }
+.type-chip option { color: #111; background: #fff; }
+.clm-part .rm { position: absolute; top: 2px; right: 3px; width: 22px; height: 18px; display: grid; place-items: center; border-radius: var(--r-sm); color: color-mix(in srgb, var(--ink) 55%, transparent); background: var(--paper); opacity: 0; transition: opacity var(--dur) var(--ease); }
+.clm-part .rm:hover { color: var(--danger); background: color-mix(in srgb, var(--danger) 12%, var(--paper)); }
+.clm-insert { position: absolute; z-index: 2; left: 0; right: 0; bottom: -6px; height: 11px; display: flex; align-items: center; justify-content: center; opacity: 0; transition: opacity var(--dur) var(--ease); }
+.clm-insert::before { content: ""; position: absolute; inset-inline: 0; height: 2px; background: var(--accent); }
+.clm-insert-btn { position: relative; width: 18px; height: 18px; display: grid; place-items: center; border-radius: 50%; background: var(--accent); color: var(--accent-contrast); }
+.clm-insert:hover, .clm-insert:focus-visible { opacity: 1; }
+.clm-part:hover .rm, .rm:focus-visible, .clm-sec:hover .clm-sec-add, .clm-sec-add:focus-visible { opacity: 1; }
+/* Touch has no hover: keep the controls faintly visible rather than invisible but
+   tappable, and drop the insert line (the + on the section heading covers it). */
+@media (hover: none) {
+  .clm-part .rm, .clm-sec-add { opacity: 0.55; }
+  .clm-insert { display: none; }
+  .clm-sec-name { padding-right: 26px; font-size: clamp(0.62rem, 3.7cqi, 0.9rem); }
+  .cell.assistant.empty { display: block; }
 }
-.clm-line .combo, .clm-part .combo { min-width: 0; }
-.clm-line .combo .input, .clm-part .combo .input {
-  height: 28px; width: 100%; padding: 3px 6px; font-size: var(--fs-sm); border-radius: var(--r-sm);
-}
-.cell:hover { background: var(--accent-soft); border-color: var(--accent); }
-.cell.empty { color: var(--text-3); font-weight: 500; font-style: italic; }
-/* qualification warning / double-booking conflict: colour the text + a subtle
-   dotted underline for scannability — no background fill (the pink wash was
-   too loud). This is on-screen UI only; the exported PDF is owned elsewhere. */
-.cell.warn { color: var(--warn); text-decoration: underline dotted; text-decoration-thickness: 1px; text-underline-offset: 3px; }
-.cell.conflict { color: var(--danger); text-decoration: underline dotted; text-decoration-thickness: 1px; text-underline-offset: 3px; }
-.cell .part-title { font-weight: 700; }
-.cell .assistant { color: var(--text-2); font-weight: 500; font-size: var(--fs-xs); }
 
-/* apply-section portion-type chip (SC/FU/MD/EB/T) — sits under the min cell */
-.min-col { display: flex; flex-direction: column; gap: 3px; }
-.type-chip { height: 20px; padding: 0 2px; font-size: 0.68rem; font-weight: 700; color: var(--text-3);
-  background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--r-sm); cursor: pointer; }
-.type-chip.static { display: inline-flex; align-items: center; justify-content: center; width: max-content; }
+/* ---- dates without a week yet / no meeting ---- */
+.clm-week.ghost { --tint: transparent; grid-template-rows: 77px 1fr; cursor: pointer; border: 1.5px dashed var(--hair); color: color-mix(in srgb, var(--ink) 55%, transparent); transition: border-color var(--dur) var(--ease), color var(--dur) var(--ease); min-height: 260px; }
+.clm-week.ghost .clm-week-head { border: 0; border-bottom: 1.5px dashed var(--hair); margin: 0; }
+.clm-week.ghost .clm-photo { border-right: 1.5px dashed var(--hair); }
+.ghost-add { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; font-weight: 600; }
+.clm-week.ghost:not(.skipped):hover, .clm-week.ghost:not(.skipped):focus-visible { border-color: var(--accent); color: var(--accent); }
+.clm-week.skipped { cursor: default; }
 
-/* week thumbnail (wol.jw.org) in the card head — 2x for legibility */
-.wk-thumb { width: 48px; height: 48px; border-radius: var(--r-sm); object-fit: cover; flex: none; }
+/* ---- notes, as printed under the sheet ---- */
+.clm-notes-view { margin: 18px auto 0; width: fit-content; max-width: 760px; padding: 4px 8px; border-radius: var(--r-sm); font-size: 0.85rem; font-weight: 600; }
+.clm-notes-view[role="button"] { cursor: pointer; }
+.clm-notes-view[role="button"]:hover { background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.clm-notes-view ol { list-style: decimal; padding-left: 22px; margin-top: 4px; display: grid; gap: 4px; }
 
-/* clickable week date → opens the date-options menu (change date / open wol) */
-.clm-date { appearance: none; background: transparent; border: 0; cursor: pointer;
-  font: inherit; font-weight: 800; color: inherit; padding: 2px 4px; border-radius: var(--r-sm);
-  transition: background var(--dur) var(--ease), color var(--dur) var(--ease); }
-.clm-date:hover, .clm-date:focus-visible { background: var(--accent-soft); color: var(--accent); outline: none; }
-
-/* per-week theme-colour swatch in the card head (opens the colour picker) */
-.clm-swatch { appearance: none; flex: none; width: 20px; height: 20px; padding: 0;
-  border: 1px solid var(--border); border-radius: 50%; cursor: pointer;
-  background: var(--surface); display: inline-flex; align-items: center; justify-content: center;
-  color: var(--text-3); box-shadow: inset 0 0 0 1px rgba(255,255,255,0.35);
-  transition: transform var(--dur) var(--ease), border-color var(--dur) var(--ease); }
-.clm-swatch:hover, .clm-swatch:focus-visible { transform: scale(1.12); border-color: var(--accent); outline: none; }
-
-/* colour picker — a wrap-friendly row of preset pastels */
+/* week colour picker — a wrap-friendly row of preset pastels */
 .tint-presets { display: flex; flex-wrap: wrap; gap: 8px; }
 .tint-swatch { appearance: none; width: 30px; height: 30px; padding: 0; cursor: pointer;
   border: 1px solid var(--border); border-radius: var(--r-sm);
@@ -144,21 +145,46 @@
 .tint-swatch:hover, .tint-swatch:focus-visible { transform: scale(1.1); outline: none; }
 .tint-swatch.sel { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--accent); }
 
-/* insert-between affordance — a thin hover-reveal rule with a centred + button */
-.clm-insert { position: relative; height: 8px; margin: -4px 0; display: flex; align-items: center; justify-content: center;
-  cursor: pointer; opacity: 0; transition: opacity var(--dur) var(--ease); }
-.clm-insert:hover, .clm-insert:focus-visible { opacity: 1; outline: none; }
-.clm-insert::before { content: ""; position: absolute; left: 10px; right: 10px; height: 2px;
-  background: var(--accent); border-radius: 2px; opacity: 0.35; }
-.clm-insert-btn { position: relative; z-index: 1; display: inline-flex; align-items: center; justify-content: center;
-  width: 18px; height: 18px; border-radius: 50%; background: var(--accent); color: var(--accent-contrast); }
+/* ---- dark theme: same sheet on a dark ground; the pastel becomes a deep wash ---- */
+[data-theme="dark"] .clm-sheet { --paper: var(--surface); --ink: var(--text); --line: #56627a; --hair: #303b50; }
+[data-theme="dark"] .clm-week { --wash: color-mix(in srgb, var(--tint) 15%, var(--surface)); }
+[data-theme="dark"] .clm-week:not(.ghost) :is(.clm-week-head, .lbl, .no, .min) { background: var(--wash); }
+[data-theme="dark"] .clm-sec.treasures .clm-sec-name { color: #6fb9c6; }
+[data-theme="dark"] .clm-sec.apply .clm-sec-name { color: #eab13f; }
+[data-theme="dark"] .clm-sec.living .clm-sec-name { color: #ee7c63; }
 
-/* MOBILE (<=760px): each week card fills the viewport width in the horizontal
-   scroller, with a slightly smaller font so portions fit without ugly wrapping. */
-@media (max-width: 760px) {
-  .clm-week { font-size: var(--fs-xs); }
-  .clm-line, .clm-part { font-size: var(--fs-xs); }
-  .clm-line { grid-template-columns: 64px 1fr; }
-  .clm-part { grid-template-columns: 18px 50px 1fr 20px; }
-  .wk-thumb { width: 40px; height: 40px; }
+/* ---- small laptop: a four-week month still fits beside the menu ---- */
+@media (min-width: 901px) and (max-width: 1360px) {
+  .clm-sheet { --label-w: 78px; padding-inline: 16px; }
+  .clm-scroll { margin-inline: -16px; padding-inline: 16px; scroll-padding: 16px; }
+  .clm-grid { grid-auto-columns: minmax(234px, 1fr); column-gap: 12px; }
+  .clm-week { font-size: 0.82rem; } .clm-line .lbl, .clm-part .min { font-size: 0.75rem; }
+  .clm-week .who { padding-left: 3px; padding-right: 0; } .clm-sec-name { font-size: clamp(0.6rem, 3.7cqi, 0.9rem); }
+  .cell.dup::after, .cell.warn::after { margin-left: 3px; }
 }
+
+/* ---- phone: one week per screen, swipe between weeks ---- */
+@media (max-width: 760px) {
+  .clm-wk-btn { width: 36px; height: 36px; top: 2px; right: 2px; }
+  .clm-sheet { padding: 18px 12px 14px; margin-inline: -8px; }
+  .clm-title { font-size: 0.95rem; margin-bottom: 14px; }
+  .clm-scroll { margin: 0 -12px; padding: 0 12px 6px; scroll-padding: 12px; scroll-snap-type: x mandatory; }
+  .clm-grid { grid-auto-columns: 100%; column-gap: 14px; }
+  .clm-week { scroll-snap-align: start; font-size: 0.95rem; }
+}
+
+/* ---- portion number → details ---- */
+button.no { font: inherit; font-weight: 700; color: inherit; border: 0; padding: 0; cursor: help; }
+button.no:hover, button.no[aria-expanded="true"] { background: color-mix(in srgb, var(--accent) 20%, var(--tint)); }
+button.no:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.part-pop { --s: var(--sec-treasures); position: fixed; z-index: 80; width: min(330px, calc(100vw - 16px)); background: var(--surface); color: var(--text); border: 1px solid var(--border-strong); border-radius: var(--r-lg); box-shadow: var(--shadow-md); overflow: hidden; }
+.part-pop.apply { --s: var(--sec-apply); } .part-pop.living { --s: var(--sec-living); }
+.part-pop header { display: flex; align-items: center; gap: 9px; padding: 9px 14px; font-size: var(--fs-sm); font-weight: 700; color: var(--s); border-bottom: 2px solid var(--s); }
+.part-pop .pp-min { margin-left: auto; color: var(--text-2); white-space: nowrap; }
+.part-pop .pp-body { padding: 13px 14px 14px; }
+.part-pop h4 { font-size: var(--fs-lg); font-weight: 700; line-height: 1.4; margin-bottom: 3px; }
+.part-pop .pp-title textarea { width: 100%; height: auto; padding: 8px 10px; } .part-pop .pp-act { gap: 8px; margin-top: 8px; }
+.part-pop dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px 14px; margin-top: 12px; }
+.part-pop dl:empty { display: none; }
+.part-pop dt { color: var(--text-3); font-size: var(--fs-sm); line-height: 1.5; } .part-pop dd { margin: 0; font-weight: 600; }
+.part-pop dd small { display: block; font-weight: 400; font-size: var(--fs-sm); color: var(--text-3); }

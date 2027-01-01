@@ -1,184 +1,127 @@
 // ============================================================================
-// SETTINGS — congregation info, language/theme, and full backup export/import.
+// SETTINGS — congregation names, meeting days, schedule formats, sheet colours,
+// language / theme, and full backup export / import. Every change saves at once.
 // ============================================================================
 import { store } from "../store.js";
 import { KINDS } from "../config.js";
 import { getLang, getStoredLang, setLang, t } from "../i18n.js";
-import { el, icon, toast, confirmDialog } from "../ui.js";
+import { el, icon, toast, confirmDialog, seg } from "../ui.js";
 import { THEMES } from "../features/boardTemplate.js";
-import { sheetPrefs } from "../features/boards.js";
-import { S } from "../state.js";
+import { sheetPrefs, kindFields } from "../features/boards.js";
+import { SCHEDULES, tile } from "../features/kinds.js";
+import { S, weekdayName, todayIso } from "../state.js";
 
 export function renderSettings() {
-  const lang = getLang();
-  const c = store.congregation || {};
-
-  const infoCard = el("div", { class: "card card-pad" },
-    el("div", { class: "side-group", style: { padding: "0 0 10px" } }, t("settings")),
-    row(t("congName"), el("span", { class: "ta", style: { fontWeight: 700 } }, c.name || "—")),
-    row("Code", el("span", { class: "chip accent", title: lang === "ta"
-      ? "சபையின் தனிப்பட்ட குறியீடு — அடையாளத்திற்கு மட்டும்" : "Your congregation's unique reference ID" }, c.code || "—")),
-    row(t("owner"), el("span", {}, c.ownerEmail || "—")));
-
-  const stored = getStoredLang();
-  const langChoice = (value, label) => el("button", {
-    class: `chip ${stored === value ? "accent" : ""}`, type: "button",
-    style: { display: "inline-flex", gap: "7px", alignItems: "center", padding: "8px 12px" },
-    onClick: () => { if (stored !== value) { setLang(value); location.reload(); } },
-  }, icon("globe", 16), label);
-  const langRow = el("div", { class: "row wrap", style: { gap: "8px" } },
-    langChoice("ta", "தமிழ்"),
-    langChoice("en", "English"),
-    langChoice("mixed", "Mixed — English app · தமிழ் அட்டவணை"));
-
-  // Theme: three explicit modes (light / dark / auto). Mechanism mirrors app.js
-  // — persist jw_theme and set the resolved data-theme on <html>; the OS-change
-  // listener installed at boot keeps "auto" live.
-  const themeMode = () => localStorage.getItem("jw_theme") || "auto";
-  const setThemeMode = (mode) => {
-    localStorage.setItem("jw_theme", mode);
-    const dark = mode === "dark" || (mode === "auto" && matchMedia("(prefers-color-scheme: dark)").matches);
-    document.documentElement.dataset.theme = dark ? "dark" : "light";
-    S.refresh && S.refresh(); // re-render to move the active highlight
-  };
-  const themeChoice = (mode, ic, label) => el("button", {
-    class: `chip ${themeMode() === mode ? "accent" : ""}`, type: "button",
-    style: { display: "inline-flex", gap: "7px", alignItems: "center", padding: "8px 12px" },
-    onClick: () => { if (themeMode() !== mode) setThemeMode(mode); },
-  }, icon(ic, 16), label);
-  const isTa = lang === "ta";
-  const themeModeRow = el("div", { class: "row wrap", style: { gap: "8px" } },
-    themeChoice("light", "sun", isTa ? "வெளிச்சம்" : "Light"),
-    themeChoice("dark", "moon", isTa ? "இருள்" : "Dark"),
-    themeChoice("auto", "settings", isTa ? "தானியங்கி (கணினி)" : "Auto (system)"));
-
-  const prefCard = el("div", { class: "card card-pad" },
-    el("div", { class: "side-group", style: { padding: "0 0 10px" } }, `${t("language")} · ${t("theme")}`),
-    el("div", { class: "field" }, el("label", {}, t("language")), langRow),
-    el("div", { class: "field", style: { marginTop: "10px" } }, el("label", {}, t("theme")), themeModeRow));
-
-  const exportBtn = el("button", { class: "btn", onClick: doExport }, icon("download", 16), "Export backup");
-  const importInput = el("input", { type: "file", accept: "application/json", style: { display: "none" }, onchange: doImport });
-  const importBtn = el("button", { class: "btn", onClick: () => importInput.click() }, icon("copy", 16), "Import backup");
-
-  const backupCard = el("div", { class: "card card-pad" },
-    el("div", { class: "side-group", style: { padding: "0 0 10px" } }, t("backup")),
-    el("p", { class: "hint", style: { marginBottom: "12px" } }, "Download every schedule document as one JSON file, or restore from one."),
-    el("div", { class: "row wrap" }, exportBtn, importBtn, importInput));
-
-  /* ---- sheet appearance & formats (per congregation, stored in meta.sheet) ---- */
-  const canEditMeta = store.canEditKind("meta");
+  const lang = getLang(), ta = lang === "ta", L = (a, b) => (ta ? a : b);
+  const c = store.congregation || {}, off = !store.canEditKind("meta");
   const prefs = sheetPrefs();
   const savePrefs = (patch) => {
     const meta = { ...(store.get("meta") || {}) };
     meta.sheet = { ...(meta.sheet || {}), ...patch };
-    store.set("meta", meta); toast(t("saved"), "ok");
+    store.set("meta", meta);   // re-renders the screen and the nav colours
   };
 
-  const themeRow = el("div", { class: "row wrap", style: { gap: "10px" } },
-    ...Object.entries(THEMES).map(([key, th]) => {
-      const on = (prefs.theme || "light-1") === key;
-      return el("button", { class: `chip ${on ? "accent" : ""}`, disabled: !canEditMeta, style: { display: "inline-flex", gap: "7px", alignItems: "center", padding: "8px 12px" },
-        onClick: () => { savePrefs({ theme: key }); location.reload(); } },
-        el("span", { style: { display: "inline-flex", gap: "3px" } },
-          ...["av", "cleaning", "weekend", "fsm"].map((k) => el("span", { style: { width: "10px", height: "10px", borderRadius: "50%", background: th.accents[k], display: "inline-block" } }))),
-        th.name);
-    }));
-
-  const select = (value, opts, onChange) => {
-    const s = el("select", { class: "select", disabled: !canEditMeta, onchange: (e) => onChange(e.target.value) },
-      ...opts.map(([v, label]) => el("option", { value: v, selected: value === v }, label)));
-    return s;
-  };
-  const textIn = (value, placeholder, onBlur) => {
-    const i = el("input", { class: "input ta", value: value || "", placeholder, disabled: !canEditMeta });
-    i.addEventListener("blur", () => onBlur(i.value.trim()));
+  const row = (label, control, hint) => el("div", { class: "srow" }, el("div", { class: "srow-l" }, el("span", {}, label), hint ? el("small", {}, hint) : null), el("div", { class: "srow-c" }, control));
+  const section = (title, ...rows) => el("section", { class: "panel sset" }, el("header", { class: "panel-h" }, el("h3", {}, title)), rows);
+  const select = (value, opts, onChange, label) => el("select", { class: "select", disabled: off, "aria-label": label, onChange: (e) => onChange(e.target.value) },
+    opts.map(([v, text]) => el("option", { value: v, selected: value === v }, text)));
+  // Saves on leaving the field or Enter; an unchanged value saves nothing.
+  const text = (value, placeholder, onSave, label) => {
+    const i = el("input", { class: "input ta", value: value || "", placeholder, disabled: off, "aria-label": label });
+    i.addEventListener("blur", () => { const v = i.value.trim(); if (v !== (value || "")) onSave(v); });
+    i.addEventListener("keydown", (e) => { if (e.key === "Enter") i.blur(); });
     return i;
   };
+  const days = (list) => list.map((d) => [String(d), weekdayName(dayIso(d), lang)]);
 
-  const ta = lang === "ta";
+  /* ---- congregation ---- */
+  // Per-language name (meta.congNames); a blank one falls back to the other
+  // language, then to the name on the server (see congLabel in boards.js).
+  const names = (store.get("meta") || {}).congNames || {};
+  const nameInput = (which) => text(names[which], c.name || "", (v) => {
+    const next = { ...names }; if (v) next[which] = v; else delete next[which];
+    store.set("meta", { ...(store.get("meta") || {}), congNames: next });
+  }, `${t("congName")} — ${which}`);
+  const cong = section(L("சபை", "Congregation"),
+    row(L("பெயர், தமிழில்", "Name in Tamil"), nameInput("ta")),
+    row(L("பெயர், ஆங்கிலத்தில்", "Name in English"), nameInput("en"), L("ஒன்று காலியாக இருந்தால் மற்றது காட்டப்படும்", "If one is blank the other is shown")),
+    row(t("owner"), el("span", { class: "sval" }, c.ownerEmail || "—")),
+    row(L("குறியீடு", "Code"), el("span", { class: "sval" }, c.code || "—")));
 
-  // Per-schedule content-language override (meta.sheet.langOverrides). Each
-  // schedule's tables + exports render in the chosen language regardless of the
-  // app-wide setting; "" (Default) inherits the app content language.
-  const langKinds = ["clm", "weekend", "av", "cleaning", "fsm", "attendant"];
-  const langOpts = [["", ta ? "இயல்பு (ஆப்)" : "Default (app)"], ["ta", "தமிழ்"], ["en", "English"]];
-  const setLangOverride = (kind, val) => {
-    const next = { ...(sheetPrefs().langOverrides || {}) };
-    if (val) next[kind] = val; else delete next[kind];
-    savePrefs({ langOverrides: next });
+  /* ---- this device ---- */
+  const themeMode = localStorage.getItem("jw_theme") || "auto";
+  const setTheme = (mode) => {
+    localStorage.setItem("jw_theme", mode);
+    document.documentElement.dataset.theme = mode === "dark" || (mode === "auto" && matchMedia("(prefers-color-scheme: dark)").matches) ? "dark" : "light";
+    S.refresh();
   };
-  const langGrid = el("div", { style: { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: "10px" } },
-    ...langKinds.map((k) => el("div", { class: "field" },
-      el("label", {}, t(k)),
-      select((prefs.langOverrides || {})[k] || "", langOpts, (v) => setLangOverride(k, v)))));
+  const device = section(L("இந்தச் சாதனம்", "This device"),
+    row(t("language"), seg([["ta", "தமிழ்"], ["en", "English"], ["mixed", "Mixed"]], getStoredLang(), (v) => { setLang(v); location.reload(); }, { label: t("language") }),
+      L("Mixed: ஆங்கில ஆப், தமிழ் அட்டவணைகள்", "Mixed is an English app with Tamil schedules")),
+    row(L("தோற்றம்", "Appearance"), seg([["light", L("வெளிச்சம்", "Light")], ["dark", L("இருள்", "Dark")], ["auto", L("சாதனம் போல", "Match device")]], themeMode, setTheme, { label: t("theme") })));
 
-  const fmtCard = el("div", { class: "card card-pad" },
-    el("div", { class: "side-group", style: { padding: "0 0 10px" } }, icon("palette", 16), " ", ta ? "அட்டவணை வடிவமைப்பு" : "Sheet appearance"),
-    el("div", { class: "field" }, el("label", {}, ta ? "வண்ணத் தீம்" : "Colour theme"), themeRow),
-    el("div", { class: "field", style: { marginTop: "10px", maxWidth: "260px" } },
-      el("label", {}, ta ? "நடுவார கூட்ட நாள்" : "Midweek meeting day"),
-      select(String(prefs.midweekDay), [
-        ["2", ta ? "செவ்வாய்" : "Tuesday"],
-        ["3", ta ? "புதன்" : "Wednesday"],
-        ["4", ta ? "வியாழன்" : "Thursday"],
-        ["5", ta ? "வெள்ளி" : "Friday"],
-      ], (v) => { savePrefs({ midweekDay: Number(v) }); S.refresh && S.refresh(); })),
-    el("div", { class: "row wrap", style: { gap: "14px", marginTop: "10px" } },
-      el("div", { class: "field grow" }, el("label", {}, ta ? "சுத்தம் — வடிவம்" : "Cleaning — format"),
-        select(prefs.cleaningFormat, [
-          ["group", ta ? "தேதி + குழு" : "Date + group"],
-          ["group-incharge", ta ? "தேதி + குழு + பொறுப்பாளர்" : "Date + group + in-charge"],
-          ["parts", ta ? "தேதி + பகுதி A + பகுதி B" : "Date + part A + part B"],
-          ["parts-incharge", ta ? "தேதி + பகுதி A + B + பொறுப்பாளர்" : "Date + parts + in-charge"],
-        ], (v) => { savePrefs({ cleaningFormat: v }); S.refresh && S.refresh(); })),
-      el("div", { class: "field grow" }, el("label", {}, ta ? "வரவேற்பாளர் — வடிவம்" : "Attendants — format"),
-        select(prefs.attendantFormat, [
-          ["2", ta ? "மண்டபம் + நுழைவாயில்" : "Hall + entrance"],
-          ["3", ta ? "மண்டபம் + நுழைவாயில் + வீடியோ" : "Hall + entrance + video conf"],
-        ], (v) => { savePrefs({ attendantFormat: v }); S.refresh && S.refresh(); })),
-      el("div", { class: "field grow" }, el("label", {}, ta ? "பொது பேச்சு அட்டவணை" : "Public talk board"),
-        select(String(prefs.weekendExportMonths), [
-          ["1", ta ? "1 மாதம்" : "1 month"],
-          ["2", ta ? "2 மாதங்கள்" : "2 months"],
-          ["3", ta ? "3 மாதங்கள்" : "3 months"],
-        ], (v) => { savePrefs({ weekendExportMonths: Number(v) }); S.refresh && S.refresh(); }))),
-    el("div", { class: "row wrap", style: { gap: "14px" } },
-      el("div", { class: "field grow" }, el("label", {}, ta ? "சுத்தம் பகுதி A பெயர்" : "Cleaning part A label"),
-        textIn(prefs.cleaningPartA, ta ? "பெருக்குதல் & கழிவறை" : "Brooming & Toilet", (v) => savePrefs({ cleaningPartA: v || undefined }))),
-      el("div", { class: "field grow" }, el("label", {}, ta ? "சுத்தம் பகுதி B பெயர்" : "Cleaning part B label"),
-        textIn(prefs.cleaningPartB, ta ? "துடைத்தல் & மேடை" : "Mopping & Stage", (v) => savePrefs({ cleaningPartB: v || undefined })))),
-    el("div", { class: "field", style: { marginTop: "12px", borderTop: "1px solid var(--border)", paddingTop: "12px" } },
-      el("label", {}, ta ? "அட்டவணை மொழி" : "Schedule language"),
-      el("p", { class: "hint", style: { margin: "2px 0 8px" } },
-        ta ? "ஒவ்வொரு அட்டவணைக்கும் தனித்தனி மொழி — ஆப் அமைப்பை மீறும்."
-           : "Set a language per schedule — overrides the app-wide setting."),
-      langGrid),
-    el("p", { class: "hint", style: { marginTop: "6px" } },
-      ta ? "வண்ணங்களும் லேபிள்களும் எல்லா PDF அட்டவணைகளுக்கும் பொருந்தும்." : "Theme colours and labels apply to every exported sheet."));
+  /* ---- meetings ---- */
+  const meetings = section(L("கூட்ட நாட்கள்", "Meeting days"),
+    row(t("clm"), select(String(prefs.midweekDay), days([1, 2, 3, 4, 5]), (v) => savePrefs({ midweekDay: Number(v) }), t("clm"))),
+    row(t("weekend"), select(String(prefs.weekendDay), days([6, 0]), (v) => savePrefs({ weekendDay: Number(v) }), t("weekend"))),
+    row(t("fsm"), select(String(prefs.fsmDay), days([1, 2, 3, 4, 5, 6, 0]), (v) => savePrefs({ fsmDay: Number(v) }), t("fsm"))));
 
-  return el("div", { class: "view settings-view" },
-    el("div", { class: "view-head" }, el("h2", {}, t("settings"))),
-    el("div", { class: "settings-stack", style: { display: "flex", flexDirection: "column", gap: "16px", maxWidth: "640px" } }, infoCard, prefCard, fmtCard, backupCard));
+  /* ---- schedule formats ---- */
+  const parts = prefs.cleaningFormat.startsWith("parts");
+  const partName = (key) => kindFields("cleaning", { ...prefs, cleaningPartA: "", cleaningPartB: "" }, lang).find((x) => x.key === key)?.label || "";
+  const formats = section(L("அட்டவணை வடிவம்", "Schedule layout"),
+    row(t("cleaning"), select(prefs.cleaningFormat, [
+      ["group", L("ஒரு குழு", "One group")], ["group-incharge", L("ஒரு குழு, பொறுப்பாளர்", "One group and in-charge")],
+      ["parts", L("இரண்டு வேலைகள்", "Two jobs")], ["parts-incharge", L("இரண்டு வேலைகள், பொறுப்பாளர்", "Two jobs and in-charge")]], (v) => savePrefs({ cleaningFormat: v }), t("cleaning"))),
+    parts ? row(L("முதல் வேலை", "First job"), text(prefs.cleaningPartA, partName("partA"), (v) => savePrefs({ cleaningPartA: v || undefined }), L("முதல் வேலை", "First job"))) : null,
+    parts ? row(L("இரண்டாம் வேலை", "Second job"), text(prefs.cleaningPartB, partName("partB"), (v) => savePrefs({ cleaningPartB: v || undefined }), L("இரண்டாம் வேலை", "Second job"))) : null,
+    row(t("attendant"), select(prefs.attendantFormat, [["2", L("மண்டபம், நுழைவாயில்", "Hall and entrance")], ["3", L("மண்டபம், நுழைவாயில், வீடியோ", "Hall, entrance and video")]], (v) => savePrefs({ attendantFormat: v }), t("attendant"))),
+    row(t("weekend"), select(String(prefs.weekendExportMonths), [["1", L("1 மாதம்", "1 month")], ["2", L("2 மாதங்கள்", "2 months")], ["3", L("3 மாதங்கள்", "3 months")]], (v) => savePrefs({ weekendExportMonths: Number(v) }), t("weekend")),
+      L("ஒரே பட்டியலில் காட்டப்படும் மாதங்கள்", "Months shown in one list")));
 
-  function row(k, v) { return el("div", { class: "spread", style: { padding: "8px 0", borderBottom: "1px solid var(--border)" } }, el("span", { class: "muted" }, k), v); }
+  /* ---- colours ---- */
+  const NAMES = { "light-1": L("கிளாசிக்", "Classic"), "light-2": L("கடல்", "Ocean"), "light-3": L("தோட்டம்", "Garden"), "light-4": L("பெர்ரி", "Berry") };
+  const colours = section(L("அட்டவணை வண்ணங்கள்", "Schedule colours"),
+    el("p", { class: "hint pad" }, L("ஆப்பிலும் அச்சிடப்படும் அட்டவணைகளிலும் பயன்படுத்தப்படும்.", "Used in the app and on every printed schedule.")),
+    el("div", { class: "swatches", role: "group", "aria-label": L("வண்ணங்கள்", "Colours") }, Object.entries(THEMES).map(([key, th]) => el("button", {
+      type: "button", disabled: off, "aria-pressed": String(prefs.theme === key), onClick: () => { if (prefs.theme !== key) savePrefs({ theme: key }); } },
+      el("span", { class: "sw" }, SCHEDULES.map((k) => { const n = tile(k, 24); n.style.setProperty("--k", th.accents[k]); return n; })), el("span", {}, NAMES[key] || th.name)))));
+
+  /* ---- language per schedule ---- */
+  const override = (kind, v) => { const next = { ...(prefs.langOverrides || {}) }; if (v) next[kind] = v; else delete next[kind]; savePrefs({ langOverrides: next }); };
+  const langs = section(L("ஒவ்வொரு அட்டவணையின் மொழி", "Language of each schedule"),
+    SCHEDULES.map((k) => row(t(k), seg([["", L("ஆப் போல", "Same as app")], ["ta", "தமிழ்"], ["en", "English"]], (prefs.langOverrides || {})[k] || "", (v) => override(k, v), { label: t(k), disabled: off }))));
+
+  /* ---- backup ---- */
+  const file = el("input", { type: "file", accept: "application/json,.json", style: { display: "none" }, onChange: doImport });
+  const backup = section(L("காப்பு நகல்", "Backup"),
+    row(L("எல்லாவற்றையும் பதிவிறக்கு", "Download everything"), el("button", { class: "btn", type: "button", onClick: doExport }, icon("download", 16), L("பதிவிறக்கு", "Download")), L("அட்டவணைகளும் பெயர்களும் ஒரே கோப்பில்", "All schedules and names in one file")),
+    store.isOwner() ? row(L("கோப்பிலிருந்து மீட்டெடு", "Restore from a file"), el("span", {}, el("button", { class: "btn", type: "button", onClick: () => file.click() }, L("கோப்பைத் தேர்ந்தெடு", "Choose file")), file), L("இப்போதுள்ள அட்டவணைகளை மாற்றிவிடும்", "Replaces the schedules you have now")) : null);
+
+  return el("div", { class: "view settings" }, off ? el("p", { class: "status" }, L("மாற்ற அனுமதி இல்லை; பார்க்க மட்டும்.", "You can view these but not change them.")) : null,
+    el("div", { class: "set-cols" }, el("div", {}, cong, meetings, formats), el("div", {}, device, colours, langs, backup)));
 
   function doExport() {
     const data = {}; KINDS.forEach((k) => (data[k] = store.get(k)));
     const blob = new Blob([JSON.stringify({ congregation: store.congregation, data }, null, 2)], { type: "application/json" });
     const a = document.createElement("a"); a.href = URL.createObjectURL(blob);
-    a.download = `${(c.name || "congregation").replace(/\s+/g, "-").toLowerCase()}-backup.json`; a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 3000); toast(t("saved"), "ok");
+    a.download = `${(c.name || "congregation").replace(/\s+/g, "-").toLowerCase()}-backup-${todayIso()}.json`; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 3000); toast(t("downloaded"), "ok");
   }
   async function doImport(e) {
-    const file = e.target.files[0]; if (!file) return;
-    if (!(await confirmDialog("Import will overwrite the current schedules. Continue?", { danger: false }))) { e.target.value = ""; return; }
-    try {
-      const parsed = JSON.parse(await file.text());
-      const data = parsed.data || parsed;
-      KINDS.forEach((k) => { if (k in data) store.set(k, data[k]); });
-      toast(t("saved"), "ok"); store._emit && store._emit();
-    } catch (err) { toast("Invalid file", "danger"); }
-    e.target.value = "";
+    const f = e.target.files[0]; e.target.value = ""; if (!f) return;
+    let data;
+    // Read and check the file before asking: a wrong file must not touch anything.
+    try { const parsed = JSON.parse(await f.text()); data = parsed && (parsed.data || parsed); } catch { data = null; }
+    const found = data && typeof data === "object" ? KINDS.filter((k) => k in data && (k === "meta" ? data[k] && typeof data[k] === "object" && !Array.isArray(data[k]) : Array.isArray(data[k]))) : [];
+    if (!found.length) return toast(L("இது இந்த ஆப்பின் காப்பு நகல் அல்ல", "That isn't a backup from this app"), "danger");
+    const n = (k) => (data[k] || []).length || 0;
+    if (!(await confirmDialog(L(`இந்தக் கோப்பில் ${n("publishers")} பேரும் ${n("clm")} வாரங்களும் உள்ளன. இப்போதுள்ள அட்டவணைகளை இது மாற்றிவிடும்.`,
+      `This file has ${n("publishers")} people and ${n("clm")} midweek weeks. It replaces the schedules you have now.`), { confirm: L("மீட்டெடு", "Restore") }))) return;
+    const before = Object.fromEntries(found.map((k) => [k, store.get(k)]));
+    found.forEach((k) => store.set(k, data[k]));
+    toast(L("மீட்டெடுக்கப்பட்டது", "Restored"), "", { action: { label: t("undo"), onClick: () => found.forEach((k) => store.set(k, before[k])) } });
   }
 }
+// Any date falling on weekday `d` (0 = Sunday), for its name.
+const dayIso = (d) => `2023-01-0${d + 1}`;

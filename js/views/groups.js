@@ -1,53 +1,95 @@
 // ============================================================================
-// GROUPS — field-service groups with an overseer + optional assistant.
+// GROUPS — field-service groups with their overseer, assistant and members.
+// People are moved between groups here, or from their own details.
 // ============================================================================
 import { store, uid } from "../store.js";
 import { getLang, t } from "../i18n.js";
-import { el, icon, toast, modal, combo, confirmDialog } from "../ui.js";
+import { el, icon, toast, modal, menu, combo, toolbar, field, undoToast } from "../ui.js";
 import { pubLabel, groupLabel } from "../features/boards.js";
 
 export function renderGroups() {
-  const lang = getLang();
-  const canEdit = store.canEditKind("groups");
-  const pubs = store.get("publishers");
-  const pubName = (id) => { const p = pubs.find((x) => x.id === id); return p ? pubLabel(p, lang) : "—"; };
+  const lang = getLang(), L = (ta, en) => (lang === "ta" ? ta : en);
+  const canEdit = store.canEditKind("groups") && store.canEditKind("publishers");
+  const pubs = store.get("publishers").filter((p) => p.active !== false);
   const groups = store.get("groups");
-  const memberCount = (gid) => pubs.filter((p) => p.groupId === gid).length;
+  const label = (p) => pubLabel(p, lang);
+  const byName = (a, b) => label(a).localeCompare(label(b));
+  const person = (id) => { const p = store.get("publishers").find((x) => x.id === id); return p ? label(p) : null; };
+  const loose = pubs.filter((p) => !groups.some((g) => g.id === p.groupId)).sort(byName);
 
-  const cards = el("div", { class: "grid-cards" });
-  groups.forEach((g) => {
-    cards.append(el("div", { class: "card card-pad", style: { cursor: canEdit ? "pointer" : "default" }, onClick: canEdit ? () => openEditor(g) : null },
-      el("div", { class: "spread" }, el("div", { class: "ta", style: { fontWeight: 800, fontSize: "var(--fs-lg)" } }, groupLabel(g, lang)),
-        el("span", { class: "chip" }, `${memberCount(g.id)}`)),
-      el("div", { style: { marginTop: "10px" } },
-        el("div", { class: "hint" }, t("owner")), el("div", { class: "ta", style: { fontWeight: 600 } }, pubName(g.overseerId)),
-        g.assistantId ? el("div", { class: "ta hint", style: { marginTop: "4px" } }, pubName(g.assistantId)) : null)));
+  const moveTo = (ids, groupId) => store.set("publishers", store.get("publishers").map((p) => (ids.includes(p.id) ? { ...p, groupId } : p)));
+
+  function memberList(people, group) {
+    return el("ul", { class: "names" }, people.map((p) => {
+      const lead = group && p.id === group.overseerId ? t("overseer") : group && p.id === group.assistantId ? t("assistant") : "";
+      if (!canEdit) return el("li", { class: "ta" }, label(p));
+      const btn = el("button", { type: "button", class: "ta", title: lead || null, onClick: () => menu(btn, [
+        { heading: label(p) },
+        ...groups.map((g) => ({ label: groupLabel(g, lang), icon: "chevronRight", checked: g.id === p.groupId, onClick: () => { if (g.id !== p.groupId) moveTo([p.id], g.id); } })),
+        group && "-",
+        group && { label: L("குழுவிலிருந்து நீக்கு", "Remove from group"), icon: "x", onClick: () => moveTo([p.id], "") },
+      ]) }, label(p));
+      return el("li", {}, btn);
+    }));
+  }
+
+  const cards = groups.map((g) => {
+    const members = pubs.filter((p) => p.groupId === g.id).sort(byName);
+    const more = el("button", { class: "btn btn-icon btn-ghost btn-sm", type: "button", title: t("more"), "aria-label": `${t("more")} — ${groupLabel(g, lang)}`, onClick: () => menu(more, [
+      { label: t("edit"), icon: "pencil", onClick: () => openEditor(g) },
+      "-",
+      { label: t("delete"), icon: "trash", danger: true, onClick: () => remove(g) },
+    ]) }, icon("more", 18));
+    const addSlot = el("div", { class: "add-slot" });
+    const addBtn = el("button", { class: "btn btn-sm btn-ghost", type: "button", onClick: () => addSlot.replaceChildren(combo({
+      options: pubs.filter((p) => p.groupId !== g.id).sort(byName).map((p) => ({ value: p.id, label: label(p), alt: `${p.name || ""} ${p.nameEn || ""}`, meta: groupLabel(groups.find((x) => x.id === p.groupId), lang) })),
+      placeholder: t("addPerson"), autofocus: true, onSelect: (id) => moveTo([id], g.id), onCancel: () => addSlot.replaceChildren(addBtn) })) }, icon("plus", 14), t("addPerson"));
+    addSlot.append(addBtn);
+    const lead = (k, id) => el("div", { class: "lead" }, el("span", {}, k), el("b", { class: "ta" }, person(id) || "—"));
+    return el("section", { class: "panel group" },
+      el("header", { class: "panel-h" }, el("h3", { class: "ta" }, groupLabel(g, lang)), el("span", { class: "num" }, members.length), canEdit ? more : null),
+      el("div", { class: "leads" }, lead(t("overseer"), g.overseerId), lead(t("assistant"), g.assistantId)),
+      members.length ? memberList(members, g) : el("p", { class: "hint pad" }, L("இன்னும் யாரும் இல்லை", "Nobody in this group yet")),
+      canEdit ? addSlot : null);
   });
-  if (!groups.length) cards.append(el("div", { class: "empty" }, icon("grid", 40), el("p", {}, "No groups yet")));
 
-  const head = el("div", { class: "view-head spread wrap" },
-    el("div", {}, el("h2", {}, t("groups")), el("p", {}, `${groups.length}`)),
-    canEdit ? el("button", { class: "btn btn-primary", onClick: () => openEditor(null) }, icon("plus", 16), t("add")) : null);
+  return el("div", { class: "view" },
+    toolbar(el("p", { class: "status" }, L(`${groups.length} குழுக்கள் · ${pubs.length} பேர்`, `${groups.length} groups · ${pubs.length} people`)),
+      canEdit ? el("button", { class: "btn btn-primary", type: "button", onClick: () => openEditor(null) }, icon("plus", 16), L("குழு சேர்", "Add group")) : null),
+    groups.length ? el("div", { class: "group-grid" }, cards) : el("div", { class: "empty" }, el("p", {}, L("குழுக்கள் இன்னும் இல்லை", "No groups yet"))),
+    loose.length && groups.length ? el("section", { class: "panel group loose" }, el("header", { class: "panel-h" }, el("h3", {}, t("unassignedPeople")), el("span", { class: "num" }, loose.length)), memberList(loose, null)) : null);
 
-  return el("div", { class: "view" }, head, cards);
+  // Deleting a group frees its members; Undo puts the group and everyone back.
+  function remove(g) {
+    const ids = store.get("publishers").filter((p) => p.groupId === g.id).map((p) => p.id), at = store.get("groups").findIndex((x) => x.id === g.id);
+    store.set("groups", store.get("groups").filter((x) => x.id !== g.id));
+    if (ids.length) moveTo(ids, "");
+    undoToast(`${t("removed")} · ${groupLabel(g, lang)}`, () => {
+      const arr = store.get("groups").slice(); arr.splice(at, 0, g); store.set("groups", arr);
+      if (ids.length) moveTo(ids, g.id);
+    });
+  }
 
   function openEditor(g) {
-    const isNew = !g;
     const d = g ? { ...g } : { id: uid("g"), name: "", nameEn: "", overseerId: "", assistantId: "" };
-    const nameI = el("input", { class: "input ta", value: d.name, placeholder: t("name") });
-    const nameEnI = el("input", { class: "input", value: d.nameEn || "", placeholder: t("nameEn") });
-    const opts = pubs.filter((p) => p.gender !== "sister" && p.active !== false).map((p) => ({ value: p.id, label: pubLabel(p, lang) }));
-    const ovC = combo({ options: opts, value: d.overseerId || null, placeholder: t("owner"), onSelect: (v) => (d.overseerId = v) });
-    const asC = combo({ options: opts, value: d.assistantId || null, placeholder: t("assistant"), onSelect: (v) => (d.assistantId = v) });
-    const F = (l, n) => el("div", { class: "field" }, el("label", {}, l), n);
+    const nameI = el("input", { class: "input ta", value: d.name || "" });
+    const nameEnI = el("input", { class: "input", value: d.nameEn || "" });
+    const opts = pubs.filter((p) => p.gender !== "sister").sort(byName).map((p) => ({ value: p.id, label: label(p), alt: `${p.name || ""} ${p.nameEn || ""}` }));
     modal({
-      title: isNew ? t("add") : t("edit"),
-      body: el("div", { style: { display: "flex", flexDirection: "column", gap: "14px" } }, F(t("name"), nameI), F(t("nameEn"), nameEnI), F(t("owner"), ovC), F(t("assistant"), asC)),
-      actions: [
-        !isNew ? { label: t("delete"), class: "btn-danger", onClick: async (c) => { if (!(await confirmDialog(t("confirmDelete")))) return; store.set("groups", store.get("groups").filter((x) => x.id !== d.id)); c(); toast(t("saved"), "ok"); } } : null,
-        { label: t("cancel"), onClick: (c) => c() },
-        { label: t("save"), class: "btn-primary", onClick: (c) => { d.name = nameI.value.trim(); d.nameEn = nameEnI.value.trim(); if (!d.name) return toast(t("required"), "danger"); const arr = store.get("groups").slice(); const i = arr.findIndex((x) => x.id === d.id); if (i >= 0) arr[i] = d; else arr.push(d); store.set("groups", arr); c(); toast(t("saved"), "ok"); } },
-      ].filter(Boolean),
+      title: g ? groupLabel(g, lang) : L("புதிய குழு", "New group"),
+      body: el("div", { class: "form" },
+        el("div", { class: "form-2" }, field(L("பெயர் (தமிழ்)", "Name (Tamil)"), nameI), field(t("nameEn"), nameEnI)),
+        el("div", { class: "form-2" },
+          field(t("overseer"), combo({ options: opts, value: d.overseerId || null, placeholder: t("assign"), onSelect: (v) => { d.overseerId = v || ""; } })),
+          field(t("assistant"), combo({ options: opts, value: d.assistantId || null, placeholder: t("assign"), onSelect: (v) => { d.assistantId = v || ""; } })))),
+      actions: [{ label: t("cancel") }, { label: t("save"), class: "btn-primary", onClick: (c) => {
+        d.name = nameI.value.trim(); d.nameEn = nameEnI.value.trim();
+        if (!d.name && !d.nameEn) { nameI.focus(); return toast(`${t("name")} — ${t("required")}`, "danger"); }
+        const arr = store.get("groups").slice(), i = arr.findIndex((x) => x.id === d.id);
+        if (i >= 0) arr[i] = d; else arr.push(d);
+        store.set("groups", arr); c();
+      } }],
     });
+    setTimeout(() => nameI.focus(), 30);
   }
 }

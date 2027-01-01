@@ -101,8 +101,8 @@ const H = { title: "69.56", ruleTop: "13.55", photo1: "20.91", photo2: "69.75", 
             noteGap: "14.55", note1: "16.55", note2: "35.55", note3: "20.70" };
 const MINISTRY_UNIT = 51.30;  // ministry band height per item at max density (24×8.55 / 4)
 const LIVING_UNIT   = 49.56;  // living portion row height at max density
-const DAY_TINTS = ["rgb(244, 241, 220)", "rgb(255, 234, 221)", "rgb(231, 231, 231)", "rgb(255, 240, 249)"];
-const LABELS = { chairman: "சேர்மன்", prayer: "ஜெபம்", reading: "வாசிப்பு", note: "குறிப்பு:" };
+export const DAY_TINTS = ["rgb(244, 241, 220)", "rgb(255, 234, 221)", "rgb(231, 231, 231)", "rgb(255, 240, 249)"];
+const LABELS = { chairman: "சேர்மன்", prayer: "ஜெபம்", reading: "வாசிப்பு", note: "குறிப்பு:", min: "min" };
 
 // --- CSS verbatim from the reference (day tints + table width injected) -----
 const CSS = `
@@ -141,6 +141,8 @@ __DAYS__
 __SECS__
 
 .section{border: 1.5px solid var(--sec)}
+/* Tamil minutes are wider than English: keep them on one line in the narrowest column */
+.time{white-space:nowrap;padding:2px 0}
 `;
 const SEC_COLORS = { treasures: "rgb(60, 127, 139)", ministry: "rgb(214, 143, 0)", living: "rgb(191, 47, 19)" };
 
@@ -187,7 +189,7 @@ export function renderClmSheet(input) {
   const weekRow = (h, cellFor, gap = `<td class="edge"></td>`) =>
     tr(h, weeks.map((w, i) => cellFor(w, i) + (i < N - 1 ? gap : "")).join(""));
   const day = (i) => `day${i + 1}`;
-  const minTxt = (m) => (m == null || m === "" ? "" : `${m} min`);
+  const minTxt = (m) => (m == null || m === "" ? "" : `${m} ${L.min}`);
 
   // ---- title ----
   if (header)

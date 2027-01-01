@@ -1,91 +1,84 @@
 // ============================================================================
-// MEMBERS & ACCESS (owner only) — grant per-area view/edit, revoke.
-// Talks straight to the backend access API (not the cached docs).
+// MEMBERS & ACCESS (owner only) — who can open the app, and what each person may
+// see or change. Talks straight to the backend access API (not the cached docs).
 // ============================================================================
 import { store } from "../store.js";
 import { api } from "../api.js";
 import { AREAS } from "../config.js";
-import { t } from "../i18n.js";
-import { el, icon, toast, modal, confirmDialog } from "../ui.js";
-import { S } from "../state.js";
+import { t, getLang } from "../i18n.js";
+import { el, icon, toast, modal, confirmDialog, toolbar, seg, field } from "../ui.js";
+import { tile } from "../features/kinds.js";
 
 export function renderAccess() {
-  const container = el("div", { class: "view" });
-  const head = el("div", { class: "view-head spread wrap" },
-    el("div", {}, el("h2", {}, t("access")), el("p", {}, store.congregation?.name || "")),
-    el("button", { class: "btn btn-primary", onClick: () => openGrant() }, icon("plus", 16), t("grant")));
-  const body = el("div", { class: "tbl-wrap" }, el("div", { class: "empty" }, icon("clock", 28), el("p", { class: "muted" }, "Loading…")));
-  container.append(head, body);
+  const ta = getLang() === "ta", L = (a, b) => (ta ? a : b);
+  const ownerEmail = (store.congregation?.ownerEmail || "").toLowerCase();
+  const isOwner = (a) => a.email.toLowerCase() === ownerEmail;
+  const status = el("p", { class: "status" }), body = el("div");
+  const add = el("button", { class: "btn btn-primary", type: "button", onClick: () => openGrant() }, icon("plus", 16), t("grant"));
+  load();
+  return el("div", { class: "view" }, toolbar(status, add), body);
 
-  api.listAccess(store.congId).then((list) => paint(list)).catch((e) => {
-    body.replaceChildren(el("div", { class: "empty" }, icon("alert", 28), el("p", {}, e.message)));
-  });
-
-  return container;
-
-  function paint(list) {
-    const tbody = el("tbody");
-    list.sort((a, b) => a.email.localeCompare(b.email)).forEach((a) => {
-      const owner = a.email.toLowerCase() === (store.congregation?.ownerEmail || "").toLowerCase();
-      const cells = AREAS.map((area) => {
-        const p = a.permissions[area] || {};
-        return el("td", {}, p.edit ? el("span", { class: "badge ok" }, t("editPerm")) : p.view ? el("span", { class: "badge muted" }, t("view")) : el("span", { class: "muted" }, "—"));
-      });
-      tbody.append(el("tr", {},
-        el("td", {}, el("div", { class: "row" }, el("span", { style: { fontWeight: 600 } }, a.email), owner ? el("span", { class: "badge warn" }, t("owner")) : null)),
-        el("td", {}, a.nameEn ? el("span", {}, a.nameEn) : el("span", { class: "muted" }, "—")),
-        ...cells,
-        el("td", {}, el("div", { class: "row" },
-          el("button", { class: "btn btn-icon btn-ghost btn-sm", title: t("edit"), onClick: () => openGrant(a) }, icon("pencil", 15)),
-          owner ? null : el("button", { class: "btn btn-icon btn-ghost btn-sm", title: t("revoke"), onClick: () => revoke(a.email) }, icon("trash", 15))))));
+  function load() {
+    body.replaceChildren(el("div", { class: "empty" }, el("span", { class: "spinner" })));
+    api.listAccess(store.congId).then(paint).catch((e) => {
+      status.textContent = "";
+      body.replaceChildren(el("div", { class: "empty" }, el("p", {}, e.status === 403 ? L("இதைப் பார்க்க உரிமையாளருக்கு மட்டுமே அனுமதி.", "Only the owner can see this list.")
+        : L("உறுப்பினர் பட்டியலைப் பெற முடியவில்லை. சேவையகம் பதிலளிக்கவில்லை.", "Couldn't load the member list. The server isn't answering.")),
+        el("button", { class: "btn", type: "button", onClick: load }, t("retry"))));
     });
-    body.replaceChildren(el("table", { class: "tbl" },
-      el("thead", {}, el("tr", {}, el("th", {}, t("email")), el("th", {}, t("nameEn")), ...AREAS.map((a) => el("th", {}, t(a))), el("th", {}, ""))),
-      tbody));
   }
 
-  async function revoke(email) {
-    if (!(await confirmDialog(`${t("revoke")} ${email}?`))) return;
-    try { await api.revokeAccess(store.congId, email); toast(t("saved"), "ok"); S.refresh(); }
+  function paint(list) {
+    list = [...(list || [])].sort((a, b) => isOwner(b) - isOwner(a) || (a.nameEn || a.email).localeCompare(b.nameEn || b.email));
+    status.textContent = L(`${list.length} உறுப்பினர்கள்`, `${list.length} ${list.length === 1 ? "member" : "members"}`);
+    const level = (a, area) => { const p = (a.permissions || {})[area] || {}; return isOwner(a) || p.edit ? "edit" : p.view ? "view" : ""; };
+    body.replaceChildren(el("div", { class: "board" }, el("table", { class: "ruled plain access" },
+      el("thead", {}, el("tr", {}, el("th", { class: "wide" }, L("உறுப்பினர்", "Member")), AREAS.map((a) => el("th", { title: t(a) }, tile(a, 24), el("span", { class: "sr-only" }, t(a)))), el("th", { class: "acol" }))),
+      el("tbody", {}, list.map((a) => el("tr", {},
+        el("td", { class: "wide" }, el("b", {}, a.nameEn || a.email), isOwner(a) ? el("span", { class: "tag" }, t("owner")) : null, a.nameEn ? el("small", {}, a.email) : null),
+        AREAS.map((area) => { const v = level(a, area); return el("td", { dataset: { label: t(area) } }, el("span", { class: `lvl ${v ? `can-${v}` : ""}` }, v === "edit" ? t("editPerm") : v === "view" ? t("view") : "—")); }),
+        el("td", { class: "acol" }, el("span", { class: "row" },
+          el("button", { class: "btn btn-icon btn-ghost btn-sm", type: "button", title: t("edit"), "aria-label": `${t("edit")} — ${a.email}`, onClick: () => openGrant(a) }, icon("pencil", 16)),
+          isOwner(a) ? null : el("button", { class: "btn btn-icon btn-ghost btn-sm", type: "button", title: t("revoke"), "aria-label": `${t("revoke")} — ${a.email}`, onClick: () => revoke(a) }, icon("trash", 16))))))))));
+  }
+
+  async function revoke(a) {
+    if (!(await confirmDialog(L(`${a.nameEn || a.email} இனி இந்தச் சபையின் அட்டவணைகளைத் திறக்க முடியாது.`, `${a.nameEn || a.email} will no longer be able to open this congregation's schedules.`), { confirm: t("revoke") }))) return;
+    try { await api.revokeAccess(store.congId, a.email); toast(t("removed"), "ok"); load(); }
     catch (e) { toast(e.message, "danger"); }
   }
 
   function openGrant(existing) {
-    // The owner already has full access; editing their record is only for the
-    // English name (used to map them to a publisher on the dashboard), so the
-    // permission grid is hidden and their stored permissions are left untouched.
-    const isOwnerRow = !!existing && existing.email.toLowerCase() === (store.congregation?.ownerEmail || "").toLowerCase();
-    const emailI = el("input", { class: "input", type: "email", value: existing?.email || "", placeholder: "person@example.com", disabled: !!existing });
-    const nameEnI = el("input", { class: "input", value: existing?.nameEn || "", placeholder: "e.g. John Peter" });
+    // The owner always has full access; only their name can be edited here (it
+    // links them to their own assignments), so the permission rows are left out.
+    const owner = !!existing && isOwner(existing);
+    const emailI = el("input", { class: "input", type: "email", value: existing?.email || "", placeholder: "name@example.com", disabled: !!existing, autocomplete: "off" });
+    const nameI = el("input", { class: "input", value: existing?.nameEn || "", autocomplete: "off" });
     const perms = {};
-    const grid = el("div", { style: { display: "grid", gridTemplateColumns: "1fr auto auto", gap: "8px 16px", alignItems: "center" } });
-    grid.append(el("div", {}), el("div", { class: "hint", style: { textAlign: "center" } }, t("view")), el("div", { class: "hint", style: { textAlign: "center" } }, t("editPerm")));
-    AREAS.forEach((area) => {
-      const cur = existing?.permissions?.[area] || {};
-      perms[area] = { view: !!cur.view, edit: !!cur.edit };
-      const vC = el("input", { type: "checkbox", checked: perms[area].view });
-      const eC = el("input", { type: "checkbox", checked: perms[area].edit });
-      vC.addEventListener("change", () => { perms[area].view = vC.checked; if (!vC.checked) { eC.checked = false; perms[area].edit = false; } });
-      eC.addEventListener("change", () => { perms[area].edit = eC.checked; if (eC.checked) { vC.checked = true; perms[area].view = true; } });
-      grid.append(el("div", {}, t(area)), el("div", { class: "center" }, vC), el("div", { class: "center" }, eC));
-    });
-
+    AREAS.forEach((a) => { const p = existing?.permissions?.[a] || {}; perms[a] = { view: !!(p.view || p.edit), edit: !!p.edit }; });
+    const grid = el("div", { class: "perms" });
+    const opts = [["", L("இல்லை", "None")], ["view", t("view")], ["edit", t("editPerm")]];
+    const draw = () => grid.replaceChildren(
+      el("div", { class: "perm all" }, el("span", {}, L("எல்லாம்", "All schedules")), seg(opts, same(), (v) => { AREAS.forEach((a) => set(a, v)); draw(); }, { label: L("எல்லாம்", "All schedules") })),
+      ...AREAS.map((a) => el("div", { class: "perm" }, tile(a, 24), el("span", {}, t(a)), seg(opts, val(a), (v) => { set(a, v); draw(); }, { label: t(a) }))));
+    const val = (a) => (perms[a].edit ? "edit" : perms[a].view ? "view" : "");
+    const set = (a, v) => { perms[a] = { view: v !== "", edit: v === "edit" }; };
+    const same = () => (AREAS.every((a) => val(a) === val(AREAS[0])) ? val(AREAS[0]) : null);
+    draw();
+    let busy = false;
     modal({
-      title: existing ? t("permissions") : t("grant"),
-      body: el("div", { style: { display: "flex", flexDirection: "column", gap: "16px" } },
-        el("div", { class: "field" }, el("label", {}, t("email")), emailI),
-        el("div", { class: "field" }, el("label", {}, t("nameEn")), nameEnI),
-        isOwnerRow ? null : grid),
-      actions: [
-        { label: t("cancel"), onClick: (c) => c() },
-        { label: t("save"), class: "btn-primary", onClick: async (close) => {
-          const email = emailI.value.trim().toLowerCase();
-          if (!email) return toast(t("required"), "danger");
-          const nameEn = nameEnI.value.trim();
-          try { await api.grantAccess(store.congId, email, perms, nameEn); toast(t("saved"), "ok"); close(); S.refresh(); }
-          catch (e) { toast(e.message, "danger"); }
-        } },
-      ],
+      title: existing ? existing.nameEn || existing.email : t("grant"),
+      body: el("div", { class: "form" }, field(t("email"), emailI, existing ? null : L("இந்த மின்னஞ்சலால் உள்நுழைவார்கள்", "They sign in with this address")),
+        field(t("nameEn"), nameI, L("பிரஸ்தாபிகள் பட்டியலில் உள்ள ஆங்கிலப் பெயர் போலவே இருந்தால், அவர்களின் நியமனங்கள் முகப்பில் தெரியும்", "If it matches their English name in Publishers, they see their own assignments on the dashboard")),
+        owner ? null : field(t("permissions"), grid)),
+      actions: [{ label: t("cancel") }, { label: t("save"), class: "btn-primary", onClick: async (close) => {
+        const email = emailI.value.trim().toLowerCase();
+        if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) { emailI.focus(); return toast(L("சரியான மின்னஞ்சலை உள்ளிடவும்", "Enter a valid email address"), "danger"); }
+        if (busy) return; busy = true;
+        try { await api.grantAccess(store.congId, email, perms, nameI.value.trim()); close(); toast(t("saved"), "ok"); load(); }
+        catch (e) { toast(e.message, "danger"); } finally { busy = false; }
+      } }],
     });
+    setTimeout(() => (existing ? nameI : emailI).focus(), 30);
   }
 }

@@ -5,6 +5,7 @@
 // ============================================================================
 import { api, ApiError, setApiEmail } from "./api.js";
 import { KINDS } from "./config.js";
+import { mergeDoc } from "./features/mergeDoc.js";
 
 const DEFAULTS = { meta: () => ({}), _arr: () => [] };
 const defaultFor = (kind) => (DEFAULTS[kind] || DEFAULTS._arr)();
@@ -24,7 +25,11 @@ class Store {
     this._pending = new Map();   // kind -> latest doc awaiting save
     this._timers = new Map();
     if (this.email) setApiEmail(this.email);
+    this._inflight = new Set();  // kinds with a PUT on the wire
+    this._retry = null;
     window.addEventListener("online", () => this._flushAll());
+    // Leaving the tab (phone lock, app switch) → push now rather than wait out the debounce.
+    window.addEventListener("pagehide", () => this._flushAll());
   }
 
   /* ---- session -------------------------------------------------------- */
@@ -45,10 +50,14 @@ class Store {
       localStorage.setItem(this._mk(), JSON.stringify(this.memberships));
       this._setSync("online");
     } catch (e) {
-      // Offline: fall back to the last-known memberships so the app still opens.
-      if (e.status === 0) {
+      // Offline, or the server is failing: fall back to the last-known
+      // memberships so the app still opens on the cached schedules.
+      if (e.status === 0 || e.status >= 500) {
         const cached = this._readMembersCache();
-        if (cached) { this.memberships = cached; this._setSync("offline"); return this.memberships; }
+        if (cached && cached.length) {
+          this.memberships = cached; this._setSync(e.status === 0 ? "offline" : "error");
+          return this.memberships;
+        }
       }
       throw e;
     }
@@ -59,6 +68,13 @@ class Store {
 
   /* ---- congregation --------------------------------------------------- */
   async selectCongregation(id) {
+    // Finish saving the current congregation first; whatever can't be sent stays
+    // marked unsaved in its own cache and is replayed when it is next opened.
+    if (this.congId && this.congId !== String(id)) {
+      await this._flushAll();
+      this._timers.forEach((tm) => clearTimeout(tm));
+      this._timers.clear(); this._pending.clear();
+    }
     this.congId = String(id);
     localStorage.setItem("jw_cong", this.congId);
     const m = this.memberships.find((x) => String(x.congregation.id) === this.congId);
@@ -80,9 +96,17 @@ class Store {
     try {
       const all = await api.getAllData(this.congId);
       for (const kind of KINDS) {
-        if (all && kind in all) { this.docs[kind] = all[kind]; this._writeCache(kind, all[kind]); }
+        const dirty = this._dirtyBase(kind);
+        if (dirty) {
+          // Edits made here never reached the server → replay them on top of
+          // the server's current copy instead of letting it overwrite them.
+          const merged = mergeDoc(dirty.base, this.docs[kind], all ? all[kind] : null);
+          this._setDirty(kind, all && kind in all ? all[kind] : defaultFor(kind), true);
+          this.docs[kind] = merged; this._writeCache(kind, merged);
+          this._queueSave(kind, merged);
+        } else if (all && kind in all) { this.docs[kind] = all[kind]; this._writeCache(kind, all[kind]); }
       }
-      this._setSync("online");
+      this._setSync(this._pending.size ? "saving" : "online");
     } catch (e) {
       this._setSync(e.status === 0 ? "offline" : "error");
     }
@@ -92,6 +116,7 @@ class Store {
   get(kind) { return this.docs[kind] != null ? this.docs[kind] : defaultFor(kind); }
 
   set(kind, doc) {
+    this._setDirty(kind, this.get(kind));   // remember the pre-edit copy (first edit only)
     this.docs[kind] = doc;
     this._writeCache(kind, doc);
     this._emit();
@@ -105,16 +130,33 @@ class Store {
     this._timers.set(kind, setTimeout(() => this._flush(kind), 600));
   }
   async _flush(kind) {
-    if (!this._pending.has(kind)) return;
-    const doc = this._pending.get(kind);
+    // One PUT per kind at a time, so an older copy can never land after a newer one.
+    if (!this._pending.has(kind) || this._inflight.has(kind)) return;
+    const doc = this._pending.get(kind), congId = this.congId;
+    this._inflight.add(kind);
     try {
-      await api.putData(this.congId, kind, doc);
-      this._pending.delete(kind);
-      this._setSync(this._pending.size ? "saving" : "online");
+      await api.putData(congId, kind, doc);
+      if (this.congId === congId) {
+        // Only clear what was actually sent: an edit made while the request was
+        // on the wire is newer and still has to go out.
+        if (this._pending.get(kind) === doc) { this._pending.delete(kind); this._clearDirty(kind); }
+        else this._setDirty(kind, doc, true);
+        this._setSync(this._pending.size ? "saving" : "online");
+      }
     } catch (e) {
+      // Refused outright (no permission / bad data) → retrying can't help.
+      const refused = e.status >= 400 && e.status < 500 && ![401, 408, 429].includes(e.status);
+      if (refused && this._pending.get(kind) === doc) { this._pending.delete(kind); this._clearDirty(kind); }
       this._setSync(e.status === 0 ? "offline" : "error");
-      // keep it pending; retry on reconnect or next edit
-    }
+      if (!refused) this._retryLater();
+      return;
+    } finally { this._inflight.delete(kind); }
+    if (this._pending.has(kind) && this.congId === congId) await this._flush(kind);
+  }
+  _retryLater() {
+    clearTimeout(this._retry);
+    this._retry = setTimeout(() => this._flushAll(), 30000);
+    if (this._retry && this._retry.unref) this._retry.unref();
   }
   async _flushAll() { for (const k of [...this._pending.keys()]) await this._flush(k); }
 
@@ -148,6 +190,15 @@ class Store {
   _ck(kind) { return `jw:${this.congId}:${kind}`; }
   _readCache(kind) { try { const v = localStorage.getItem(this._ck(kind)); return v ? JSON.parse(v) : null; } catch { return null; } }
   _writeCache(kind, doc) { try { localStorage.setItem(this._ck(kind), JSON.stringify(doc)); } catch {} }
+
+  // Unsaved-edit marker, kept in localStorage so it survives a reload. Holds the
+  // server copy the edits were made against (see mergeDoc). `force` re-bases it.
+  _dk(kind) { return `jw:${this.congId}:dirty:${kind}`; }
+  _dirtyBase(kind) { try { const v = localStorage.getItem(this._dk(kind)); return v ? JSON.parse(v) : null; } catch { return null; } }
+  _setDirty(kind, base, force = false) {
+    try { if (force || !localStorage.getItem(this._dk(kind))) localStorage.setItem(this._dk(kind), JSON.stringify({ base })); } catch {}
+  }
+  _clearDirty(kind) { try { localStorage.removeItem(this._dk(kind)); } catch {} }
 
   /* ---- pub/sub -------------------------------------------------------- */
   subscribe(fn) { this._subs.add(fn); return () => this._subs.delete(fn); }

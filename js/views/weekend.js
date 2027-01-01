@@ -1,131 +1,225 @@
 // ============================================================================
-// WEEKEND — Public Talk (own or visiting speaker) + Watchtower study.
+// WEEKEND — Public Talk (own or visiting speaker) + Watchtower study, over the
+// congregation's configured 1–3 month window. Same click-a-cell table as the
+// other schedules.
 // ============================================================================
 import { store, uid } from "../store.js";
-import { getLang, t, tc } from "../i18n.js";
-import { el, icon, toast, modal, combo, confirmDialog } from "../ui.js";
-import { S, monthName, monthRangeLabel, fmtDate, monthDates } from "../state.js";
-import { weekendBoardHtml, weeklyCardHtml, kindMeetingDays, pubLabel, sheetPrefs, contentLangFor } from "../features/boards.js";
+import { getLang, t } from "../i18n.js";
+import { el, icon, toast, modal, menu, toolbar, field, undoToast } from "../ui.js";
+import { S, monthName, monthRangeLabel, fmtDate, shortDate, monthDates, todayIso } from "../state.js";
+import { weekendBoardHtml, weeklyCardHtml, kindMeetingDays, sheetPrefs, contentLangFor, congLabel, displayName, monthStatus, isInfo, isOff, weekendRows } from "../features/boards.js";
 import { PRINTABLE } from "../features/boardTemplate.js";
 import { exportMenu } from "../features/pdf.js";
+import { cell, personPicker, textEditor, pastValues, dateBlock, saveRecord, removeRecord } from "./inline.js";
+import { statusText } from "./status.js";
 
 export function renderWeekend() {
   const lang = getLang();                  // app chrome
   const clang = contentLangFor("weekend"); // schedule table + exports (per-schedule override → Tamil in mixed)
+  const L = (ta, en) => (lang === "ta" ? ta : en), C = (ta, en) => (clang === "ta" ? ta : en);
   const canEdit = store.canEditKind("weekend");
-  const pubs = store.get("publishers");
-  const pubName = (id) => { const p = pubs.find((x) => x.id === id); return p ? pubLabel(p, clang) : (id || ""); };
+  const all = weekendRows(), offs = store.get("weekend").filter(isOff);
+  const name = (v) => (v ? displayName(v, undefined, clang) : "");
+  const isPub = (v) => store.get("publishers").some((p) => p.id === v);
 
-  // The on-screen table spans the congregation's configured public-talk window
-  // (1–3 months), starting at the current app month, so 3 months stay readable
-  // and editable at once. The exported board reuses the same rows.
+  // 1–3 months from the current one, as set for the public-talk board.
   const span = sheetPrefs().weekendExportMonths || 3;
-  const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
   const months = Array.from({ length: span }, (_, i) => new Date(S.month.getFullYear(), S.month.getMonth() + i, 1));
-  const spanFrom = iso(months[0]);
-  const spanTo = iso(new Date(S.month.getFullYear(), S.month.getMonth() + span, 0));
+  const expected = [...new Set(months.flatMap((m) => kindMeetingDays("weekend").flatMap((wd) => monthDates(wd, m))))].sort();
+  const from = todayIso(months[0]), to = todayIso(new Date(S.month.getFullYear(), S.month.getMonth() + span, 0));
+  const rows = all.filter((w) => w.date && w.date >= from && w.date <= to).sort((a, b) => a.date.localeCompare(b.date));
+  const lines = [...rows.map((w) => ({ date: w.date, rec: w })),
+    ...expected.filter((d) => !rows.some((r) => r.date === d) && !offs.some((r) => r.date === d)).map((d) => ({ date: d, rec: null }))].sort((a, b) => a.date.localeCompare(b.date));
+  const today = todayIso(), next = lines.find((l) => l.date >= today)?.date;
 
-  const rows = store.get("weekend").filter((w) => w.date && w.date >= spanFrom && w.date <= spanTo)
-    .sort((a, b) => (a.date || "").localeCompare(b.date || ""));
-  // ghost rows: every weekend date across the whole span is laid out even when unsaved
-  const ghostDates = [...new Set(months.flatMap((m) => kindMeetingDays("weekend").flatMap((wd) => monthDates(wd, m))))]
-    .filter((d) => !rows.some((r) => r.date === d));
-  const lines = [
-    ...rows.map((w) => ({ date: w.date || "", rec: w })),
-    ...ghostDates.map((d) => ({ date: d, rec: null })),
-  ].sort((a, b) => a.date.localeCompare(b.date));
-
-  const tbody = el("tbody");
-  let dividerMonth = null; // insert a muted month-name divider row when the month changes
-  lines.forEach(({ date, rec: w }) => {
-    const ym = (date || "").slice(0, 7);
-    if (ym && ym !== dividerMonth) {
-      dividerMonth = ym;
-      tbody.append(el("tr", { class: "month-divider" },
-        el("td", { colspan: 6, class: "muted", style: { padding: "10px 8px 4px", fontWeight: 700, fontSize: "var(--fs-xs)", textTransform: "uppercase", letterSpacing: "0.04em" } },
-          monthName(new Date(date + "T00:00:00"), clang))));
+  // path: "chairman" | "talk.theme" | "wt.reader" …
+  const write = (line, patch) => {
+    const rec = JSON.parse(JSON.stringify(line.rec || { id: uid("wk"), date: line.date }));
+    for (const [path, v] of Object.entries(patch)) {
+      const [a, b] = path.split(".");
+      if (b) rec[a] = { ...(rec[a] || {}), [b]: v }; else rec[a] = v;
     }
-    if (!w) {
-      tbody.append(el("tr", { class: `ghost ${canEdit ? "row-click" : ""}`, onClick: canEdit ? () => openEditor(null, date) : null },
-        el("td", {}, fmtDate(date, clang)),
-        ...[0, 1, 2, 3].map(() => el("td", { class: "muted" }, "—")),
-        el("td", { style: { whiteSpace: "nowrap" } }, canEdit ? icon("plus", 15) : "")));
+    saveRecord("weekend", rec);
+  };
+  const at = (rec, path) => path.split(".").reduce((o, k) => (o == null ? o : o[k]), rec || {});
+
+  const PEOPLE = [["chairman", "weekend.chairman"], ["wt.conductor", "weekend.wt.conductor"], ["wt.reader", "weekend.wt.reader"]];
+  const LABEL = {
+    "talk.theme": C("பொதுப் பேச்சு", "Public talk"), "talk.speaker": C("பேச்சாளர்", "Speaker"), chairman: C("சேர்மன்", "Chairman"),
+    "wt.conductor": C("காவற்கோபுரம்", "Watchtower"), "wt.reader": C("வாசிப்பாளர்", "Reader"),
+  };
+  const keyOf = (line, path) => `${line.date}:${path}`;
+
+  const personCell = (line, path, role) => {
+    const v = at(line.rec, path);
+    // chairman + another part on the same day is worth a second look; conductor and reader must differ
+    const twice = v && [["talk.speaker"], ...PEOPLE].some(([p]) => p !== path && at(line.rec, p) === v);
+    return cell({ key: keyOf(line, path), label: LABEL[path], canEdit, text: name(v), flag: twice && L("இதே தேதியில் இரண்டு முறை", "Twice on the same date"),
+      editor: (back) => personPicker({ role, date: line.date, current: v || null, onPick: (id) => write(line, { [path]: id }), onCancel: back }) });
+  };
+  const themeCell = (line) => {
+    const talk = line.rec?.talk || {};
+    return cell({ key: keyOf(line, "talk.theme"), label: LABEL["talk.theme"], canEdit, text: talk.theme ? `${talk.number ? `${talk.number}. ` : ""}${talk.theme}` : "",
+      editor: (back) => textEditor({ value: talk.theme ? `${talk.number ? `${talk.number}. ` : ""}${talk.theme}` : "", placeholder: L("எண். தலைப்பு", "No. Title"),
+        onCancel: back, onSave: (v) => write(line, parseTalk(v)) }) });
+  };
+  const speakerCell = (line) => {
+    const talk = line.rec?.talk || {}, v = talk.speaker;
+    return cell({ key: keyOf(line, "talk.speaker"), label: LABEL["talk.speaker"], canEdit, text: name(v), sub: talk.speakerCong,
+      editor: (back) => personPicker({ role: "weekend.talk", date: line.date, current: v || null, allowFree: true, placeholder: L("பெயர்", "Name"), onCancel: back,
+        // a local brother has no "from" congregation; a visitor keeps whatever was typed
+        onPick: (id) => write(line, !id || isPub(id) ? { "talk.speaker": id, "talk.speakerCong": "" } : { "talk.speaker": id }) }) });
+  };
+
+  function rowMenu(line) {
+    if (!canEdit && !line.rec) return null;
+    const btn = el("button", { class: "btn btn-icon btn-ghost btn-sm", type: "button", title: t("more"), "aria-label": `${t("more")} — ${shortDate(line.date, lang)}`,
+      onClick: () => menu(btn, [
+        line.rec && { label: t("viewWeek"), icon: "share", onClick: () => exportMenu({ getHtml: () => weeklyCardHtml("weekend", line.rec), filename: `weekend-week-${line.date}`, landscape: false, contentWidth: 420, title: `${t("weekend")} — ${fmtDate(line.date, lang)}` }) },
+        canEdit && !isInfo(line.rec) && { label: t("editAll"), icon: "pencil", onClick: () => openEditor(line.rec, line.date) },
+        canEdit && { label: isInfo(line.rec) ? L("தகவலைத் திருத்து", "Edit the text") : L("தகவல் வாரமாக மாற்று (மாநாடு…)", "Make it an information week"), icon: isInfo(line.rec) ? "pencil" : "flag", onClick: () => openInfo(line.date) },
+        canEdit && isInfo(line.rec) && { label: L("வழக்கமான கூட்டமாக மாற்று", "Back to a normal meeting"), icon: "calendar", onClick: () => backToMeeting(line) },
+        canEdit && "-",
+        canEdit && line.rec && !isInfo(line.rec) && { label: L("விவரங்களை மட்டும் அழி", "Clear the details, keep the date"), icon: "x", onClick: () => removeRecord("weekend", line.rec, shortDate(line.date, lang)) },
+        canEdit && { label: L("கூட்டத்தை நீக்கு", "Delete this meeting"), icon: "trash", danger: true, onClick: () => removeMeeting(line) },
+      ]) }, icon("more", 18));
+    return btn;
+  }
+
+  // Every change goes through here: one record per date, and a date that gets a
+  // record again stops counting as deleted. Returns the way back.
+  function put(date, rec) {
+    const touched = (x) => x.date === date || (rec && x.id === rec.id);
+    const before = store.get("weekend").filter(touched);
+    store.set("weekend", [...store.get("weekend").filter((x) => !touched(x)), ...(rec ? [rec] : [])]);
+    return () => store.set("weekend", [...store.get("weekend").filter((x) => !touched(x)), ...before]);
+  }
+  // A usual meeting day leaves a marker, so its empty row doesn't come back.
+  function removeMeeting(line) {
+    const undo = put(line.date, expected.includes(line.date) ? { id: uid("wk"), date: line.date, off: true } : null);
+    undoToast(`${L("கூட்டம் நீக்கப்பட்டது", "Meeting deleted")} · ${shortDate(line.date, lang)}`, undo);
+  }
+  const withoutInfo = (rec) => { const r = { ...rec }; delete r.info; return Object.keys(r).length > 2 ? r : null; };
+  function backToMeeting(line) {
+    undoToast(`${t("saved")} · ${shortDate(line.date, lang)}`, put(line.date, withoutInfo(line.rec)));
+  }
+  const goTo = (date) => { if (date < from || date > to) { S.month = new Date(+date.slice(0, 4), +date.slice(5, 7) - 1, 1); S.refresh(); } };
+
+  // A week that only carries a text: convention, assembly, memorial, anything.
+  function openInfo(date) {
+    const cur = date && all.find((w) => w.date === date);
+    const dateI = el("input", { class: "input", type: "date", value: date || lines.find((l) => !l.rec)?.date || from });
+    const text = el("textarea", { class: "input textarea ta", rows: 4, placeholder: L("எதை வேண்டுமானாலும் எழுதலாம்: பெயர், இடம், நேரம்…", "Type anything: name, place, time…") });
+    text.value = isInfo(cur) ? cur.info : "";
+    const ideas = [C("மண்டல மாநாடு", "Regional convention"), C("வட்டார மாநாடு", "Circuit assembly"), C("நினைவு நாள் நிகழ்ச்சி", "Memorial"), C("வட்டாரக் கண்காணியின் சந்திப்பு", "Circuit overseer's visit"), C("கூட்டம் இல்லை", "No meeting")];
+    const kept = el("p", { class: "hint" });
+    const note = () => { const w = all.find((x) => x.date === dateI.value);
+      kept.textContent = w && !isInfo(w) ? L("இந்தத் தேதியில் உள்ள விவரங்கள் மறைக்கப்படும், அழிக்கப்படாது.", "Details already filled for this date are hidden, not deleted.") : ""; };
+    dateI.addEventListener("change", note); note();
+    modal({
+      title: L("தகவல் வாரம்", "Information week"),
+      body: el("div", { class: "form" }, field(t("date"), dateI),
+        el("div", { class: "field" }, el("label", {}, L("தகவல்", "Information")),
+          el("div", { class: "ideas" }, ideas.map((x) => el("button", { class: "btn btn-sm", type: "button", onClick: () => { text.value = text.value.trim() ? `${text.value.trimEnd()}\n${x}` : x; text.focus(); } }, x))), text, kept)),
+      actions: [{ label: t("cancel") }, { label: t("save"), class: "btn-primary", onClick: (close) => {
+        const d = dateI.value, v = text.value.trim();
+        if (!d) { dateI.focus(); return toast(`${t("date")} — ${t("required")}`, "danger"); }
+        if (!v) { text.focus(); return toast(`${L("தகவல்", "Information")} — ${t("required")}`, "danger"); }
+        const there = all.find((w) => w.date === d);
+        if (there && isInfo(there) && there !== cur) { dateI.focus(); return toast(t("dateTaken"), "danger"); }
+        // moving an info week takes only its text along; the old date's details stay behind
+        if (isInfo(cur) && cur.date !== d) put(cur.date, withoutInfo(cur));
+        put(d, { ...(there || { id: uid("wk"), date: d }), info: v });
+        close(); goTo(d);
+      } }],
+    });
+  }
+
+  const deleted = offs.filter((o) => o.date >= from && o.date <= to).sort((a, b) => a.date.localeCompare(b.date));
+  const addBtn = el("button", { class: "btn", type: "button", "aria-haspopup": "menu", onClick: () => menu(addBtn, [
+    { label: L("கூட்டத் தேதி", "Meeting on another date"), icon: "calendar", onClick: () => openEditor(null) },
+    { label: L("தகவல் வாரம் (மாநாடு…)", "Information week (convention…)"), icon: "flag", onClick: () => openInfo(null) },
+    deleted.length && { heading: L("நீக்கிய கூட்டத்தை மீட்டமை", "Bring back a deleted meeting") },
+    ...deleted.map((o) => ({ label: fmtDate(o.date, lang), icon: "plus", onClick: () => put(o.date, null) })),
+  ]) }, icon("plus", 16), L("சேர்", "Add"));
+
+  const body = el("tbody");
+  let month = "";
+  lines.forEach((line) => {
+    if (span > 1 && line.date.slice(0, 7) !== month) {
+      month = line.date.slice(0, 7);
+      body.append(el("tr", { class: "mrow" }, el("th", { colSpan: 7, scope: "colgroup" }, monthName(new Date(line.date + "T00:00:00"), clang))));
+    }
+    const td = (path, node, cls = "") => el("td", { class: cls, dataset: { label: LABEL[path] } }, node);
+    if (isInfo(line.rec)) {
+      body.append(el("tr", { class: `info ${line.date < today ? "past" : ""} ${line.date === next ? "next" : ""}` },
+        el("td", { class: "dcol" }, dateBlock(line.date, clang)),
+        el("td", { class: "icol", colSpan: 5 }, canEdit
+          ? el("button", { class: "ecell ta", type: "button", dataset: { fk: keyOf(line, "info") }, onClick: () => openInfo(line.date) }, line.rec.info)
+          : el("div", { class: "ecell static ta" }, line.rec.info)),
+        el("td", { class: "acol" }, rowMenu(line))));
       return;
     }
-    const speaker = w.talk?.speaker ? pubName(w.talk.speaker) : "";
-    tbody.append(el("tr", { class: canEdit ? "row-click" : "", onClick: canEdit ? () => openEditor(w) : null },
-      el("td", {}, fmtDate(w.date, clang)),
-      el("td", { class: "ta" }, w.talk?.theme || "—"),
-      el("td", { class: "ta" }, el("div", {}, el("div", {}, speaker || "—"), w.talk?.speakerCong ? el("div", { class: "hint ta" }, w.talk.speakerCong) : null)),
-      el("td", { class: "ta" }, w.wt?.conductor ? pubName(w.wt.conductor) : "—"),
-      el("td", { class: "ta" }, w.wt?.reader ? pubName(w.wt.reader) : "—"),
-      el("td", { style: { whiteSpace: "nowrap" } },
-        el("button", { class: "btn btn-icon", title: lang === "ta" ? "வார அட்டை (WhatsApp)" : "Weekly card", onClick: (e) => { e.stopPropagation(); exportMenu({ getHtml: () => weeklyCardHtml("weekend", w), filename: `weekend-week-${w.date}`, landscape: false, contentWidth: 420, title: `${t("weekend")} — ${fmtDate(w.date, lang)}` }); } }, icon("share", 14)),
-        canEdit ? icon("pencil", 15) : null)));
+    body.append(el("tr", { class: `${line.date < today ? "past" : ""} ${line.date === next ? "next" : ""}` },
+      el("td", { class: "dcol" }, dateBlock(line.date, clang)),
+      td("talk.theme", themeCell(line), "wide"), td("talk.speaker", speakerCell(line)),
+      PEOPLE.map(([p, role]) => td(p, personCell(line, p, role))),
+      el("td", { class: "acol" }, rowMenu(line))));
   });
+  const table = el("div", { class: "board" }, el("table", { class: "ruled k-weekend" },
+    el("thead", {}, el("tr", {}, el("th", { class: "dcol" }, C("தேதி", "Date")), ["talk.theme", "talk.speaker", "chairman", "wt.conductor", "wt.reader"].map((p) => el("th", { class: p === "talk.theme" ? "wide" : "" }, LABEL[p])), el("th", { class: "acol" }))),
+    body));
 
-  const table = lines.length ? el("div", { class: "tbl-wrap" },
-    el("table", { class: "tbl" }, el("thead", {}, el("tr", {},
-      el("th", {}, clang === "ta" ? "தேதி" : "Date"), el("th", {}, clang === "ta" ? "தலைப்பு" : "Public Talk"),
-      el("th", {}, clang === "ta" ? "பேச்சாளர்" : "Speaker"),
-      el("th", {}, clang === "ta" ? "நடத்துபவர்" : "WT Conductor"), el("th", {}, clang === "ta" ? "வாசிப்பாளர்" : "Reader"), el("th", {}, ""))), tbody))
-    : el("div", { class: "empty" }, icon("calendar", 40), el("p", {}, monthName(S.month, lang)), canEdit ? el("p", { class: "hint" }, `${t("add")} ↑`) : null);
+  // The printed board holds the saved rows of the same window.
+  const last = rows[rows.length - 1];
+  const spanLabel = monthRangeLabel(S.month, last ? new Date(last.date + "T00:00:00") : S.month, clang);
+  const bar = toolbar(statusText(monthStatus("weekend", expected, rows), lang),
+    canEdit ? addBtn : el("span", { class: "tag" }, t("viewOnlyNote")),
+    rows.length ? el("button", { class: "btn btn-primary", type: "button", onClick: () => exportMenu({
+      getHtml: () => weekendBoardHtml(rows, { congName: congLabel(clang), month: spanLabel }),
+      filename: `weekend-${monthName(S.month, "en").replace(" ", "-").toLowerCase()}`,
+      landscape: true, contentWidth: PRINTABLE.landscape, title: `${t("weekend")} — ${spanLabel}` }) }, icon("share", 16), L("ஏற்றுமதி", "Export")) : null);
 
-  // The printed public-talk board reuses the same span of saved rows gathered
-  // above (real records only — ghosts are UI placeholders).
-  const spanRows = rows;
-  const lastRow = spanRows[spanRows.length - 1];
-  // Printed on the board (schedule content) → content language.
-  const spanLabel = monthRangeLabel(S.month, lastRow ? new Date(lastRow.date + "T00:00:00") : S.month, clang);
-
-  const head = el("div", { class: "view-head spread wrap" },
-    el("div", {}, el("h2", {}, t("weekend")), el("p", {}, monthName(S.month, lang))),
-    el("div", { class: "row wrap" },
-      spanRows.length ? el("button", { class: "btn", onClick: () => exportMenu({
-        getHtml: () => weekendBoardHtml(spanRows, { congName: store.congregation?.name || "", month: spanLabel }),
-        filename: `weekend-${monthName(S.month, "en").replace(" ", "-").toLowerCase()}`,
-        landscape: true, contentWidth: PRINTABLE.landscape, title: `${t("weekend")} — ${spanLabel}` }) }, icon("share", 16), lang === "ta" ? "ஏற்றுமதி" : "Export") : null,
-      canEdit ? el("button", { class: "btn btn-primary", onClick: () => openEditor(null) }, icon("plus", 16), t("add")) : null));
-
-  return el("div", { class: "view" }, head, table);
+  return el("div", { class: "view" }, bar, table);
 
   function openEditor(rec, presetDate) {
-    const isNew = !rec;
-    const d = rec ? JSON.parse(JSON.stringify(rec)) : { id: uid("wk"), talk: {}, wt: {} };
+    const d = rec ? JSON.parse(JSON.stringify(rec)) : { id: uid("wk") };
     d.talk = d.talk || {}; d.wt = d.wt || {};
-
-    const dateI = el("input", { class: "input", type: "date", value: d.date || presetDate || monthFirst() });
-    const themeI = el("input", { class: "input ta", value: d.talk.theme || "", placeholder: lang === "ta" ? "பேச்சின் தலைப்பு" : "Talk theme" });
-    const numI = el("input", { class: "input", type: "number", value: d.talk.number || "", placeholder: "#", style: { width: "90px" } });
-    const congI = el("input", { class: "input ta", value: d.talk.speakerCong || "", placeholder: lang === "ta" ? "சபை (வெளியிலிருந்து)" : "Congregation (if visiting)" });
-
-    const opts = (role) => pubs.filter((p) => p.active !== false && (p.roles || []).includes(role)).map((p) => ({ value: p.id, label: pubLabel(p, lang) }));
-    const speakerC = combo({ options: opts("weekend.talk"), value: d.talk.speaker || null, placeholder: lang === "ta" ? "பேச்சாளர்" : "Speaker", allowFree: true, onSelect: (v) => { d.talk.speaker = v; } });
-    const chairC = combo({ options: opts("weekend.chairman"), value: d.chairman || null, placeholder: t("chairman"), onSelect: (v) => { d.chairman = v; } });
-    const condC = combo({ options: opts("weekend.wt.conductor"), value: d.wt.conductor || null, placeholder: lang === "ta" ? "நடத்துபவர்" : "Conductor", onSelect: (v) => { d.wt.conductor = v; } });
-    const readC = combo({ options: opts("weekend.wt.reader"), value: d.wt.reader || null, placeholder: t("reader"), onSelect: (v) => { d.wt.reader = v; } });
-
-    const F = (label, node) => el("div", { class: "field" }, el("label", {}, label), node);
+    const dateI = el("input", { class: "input", type: "date", value: d.date || presetDate || lines.find((l) => !l.rec)?.date || from });
+    const numI = el("input", { class: "input", type: "number", min: 1, value: d.talk.number || "" });
+    const themeI = el("input", { class: "input ta", value: d.talk.theme || "" });
+    const congI = el("input", { class: "input ta", value: d.talk.speakerCong || "", placeholder: L("வெளியிலிருந்து வந்தால்", "If visiting") });
+    congI.setAttribute("list", "wk-congs");
+    const pick = (role, cur, set, free) => personPicker({ role, date: dateI.value, current: cur || null, allowFree: !!free, freeOnBlur: !!free, autofocus: false, onPick: set });
     modal({
-      title: isNew ? t("add") : t("edit"),
-      body: el("div", { style: { display: "flex", flexDirection: "column", gap: "14px" } },
-        F(t("date"), dateI),
-        el("div", { class: "side-group", style: { padding: "4px 0 0" } }, lang === "ta" ? "பொது பேச்சு" : "Public Talk"),
-        el("div", { class: "row", style: { gap: "12px" } }, el("div", { style: { width: "90px" } }, F("#", numI)), el("div", { class: "grow" }, F(lang === "ta" ? "தலைப்பு" : "Theme", themeI))),
-        F(lang === "ta" ? "பேச்சாளர்" : "Speaker", speakerC), F(lang === "ta" ? "சபை" : "Congregation", congI), F(t("chairman"), chairC),
-        el("div", { class: "side-group", style: { padding: "4px 0 0" } }, lang === "ta" ? "காவற்கோபுர படிப்பு" : "Watchtower"),
-        F(lang === "ta" ? "நடத்துபவர்" : "Conductor", condC), F(t("reader"), readC)),
+      title: rec ? `${t("weekend")} · ${shortDate(rec.date, lang)}` : `${t("weekend")} — ${t("add")}`,
+      body: el("div", { class: "form" },
+        el("div", { class: "form-2" }, field(t("date"), dateI), field(t("chairman"), pick("weekend.chairman", d.chairman, (v) => { d.chairman = v; }))),
+        el("h4", { class: "form-h" }, L("பொதுப் பேச்சு", "Public talk")),
+        el("div", { class: "form-num" }, field(L("எண்", "No."), numI), field(L("தலைப்பு", "Title"), themeI)),
+        el("div", { class: "form-2" }, field(L("பேச்சாளர்", "Speaker"), pick("weekend.talk", d.talk.speaker, (v) => { d.talk.speaker = v; }, true)),
+          field(L("சபை", "Congregation"), congI)),
+        el("datalist", { id: "wk-congs" }, pastValues(all, (w) => w.talk?.speakerCong).map((c) => el("option", { value: c }))),
+        el("h4", { class: "form-h" }, L("காவற்கோபுரப் படிப்பு", "Watchtower study")),
+        el("div", { class: "form-2" }, field(L("நடத்துபவர்", "Conductor"), pick("weekend.wt.conductor", d.wt.conductor, (v) => { d.wt.conductor = v; })),
+          field(t("reader"), pick("weekend.wt.reader", d.wt.reader, (v) => { d.wt.reader = v; })))),
       actions: [
-        !isNew ? { label: t("delete"), class: "btn-danger", onClick: async (close) => { if (!(await confirmDialog(t("confirmDelete")))) return; store.set("weekend", store.get("weekend").filter((x) => x.id !== d.id)); close(); toast(t("saved"), "ok"); } } : null,
-        { label: t("cancel"), onClick: (c) => c() },
+        rec ? { label: t("delete"), class: "btn-danger-quiet", start: true, onClick: (close) => { close(); removeMeeting({ date: rec.date, rec }); } } : null,
+        { label: t("cancel") },
         { label: t("save"), class: "btn-primary", onClick: (close) => {
-          d.date = dateI.value; d.talk.theme = themeI.value.trim(); d.talk.number = numI.value ? parseInt(numI.value) : null; d.talk.speakerCong = congI.value.trim();
-          if (!d.date) { toast(t("required"), "danger"); return; }
-          const arr = store.get("weekend").slice(); const i = arr.findIndex((x) => x.id === d.id);
-          if (i >= 0) arr[i] = d; else arr.push(d); store.set("weekend", arr); close(); toast(t("saved"), "ok");
+          const date = dateI.value;
+          if (!date) { dateI.focus(); return toast(`${t("date")} — ${t("required")}`, "danger"); }
+          if (all.some((x) => x.id !== d.id && x.date === date)) { dateI.focus(); return toast(t("dateTaken"), "danger"); }
+          d.date = date; d.talk.theme = themeI.value.trim(); d.talk.number = numI.value ? parseInt(numI.value, 10) : null; d.talk.speakerCong = congI.value.trim();
+          put(date, d); close(); goTo(date);
         } },
       ].filter(Boolean),
     });
   }
 }
-const monthFirst = () => `${S.month.getFullYear()}-${String(S.month.getMonth() + 1).padStart(2, "0")}-01`;
+
+// "45. Title" → { number, theme }; a title on its own leaves the number empty.
+export function parseTalk(text) {
+  const m = /^\s*(\d{1,3})\s*[.):-]\s*(.+)$/.exec(text || "");
+  return m ? { "talk.number": parseInt(m[1], 10), "talk.theme": m[2].trim() } : { "talk.number": null, "talk.theme": (text || "").trim() };
+}

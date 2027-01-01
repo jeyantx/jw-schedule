@@ -34,8 +34,8 @@ export function renderLogin(onAuthed) {
         "or continue with email")
     : null;
 
-  const card = el("div", { class: "card card-pad auth-card" },
-    el("div", { class: "auth-logo" }, icon("calendar", 26)),
+  const card = el("div", { class: "auth-card" },
+    el("img", { class: "auth-logo", src: "assets/icon.png", alt: "" }),
     el("h1", {}, en("app")),
     el("p", { class: "hint" }, en("tagline")),
     el("div", { style: { height: "22px" } }),
@@ -43,7 +43,7 @@ export function renderLogin(onAuthed) {
     emailToggle,
     emailBlock,
     el("p", { class: "hint", style: { marginTop: "16px", textAlign: "center" } },
-      hasGoogle ? "Sign in with your Google account." : "We identify you by email to load your congregations."),
+      hasGoogle ? "Use the Google account your congregation added for you." : "Use the address your congregation added for you."),
   );
 
   if (hasGoogle) setTimeout(() => setupGoogle(googleSlot, onAuthed), 0);
@@ -103,8 +103,8 @@ async function setupGoogle(slot, onAuthed) {
 }
 
 export function renderCongPicker(afterAuth) {
-  const card = el("div", { class: "card card-pad auth-card" },
-    el("div", { class: "auth-logo" }, icon("plus", 26)),
+  const card = el("div", { class: "auth-card" },
+    el("img", { class: "auth-logo", src: "assets/icon.png", alt: "" }),
     el("h1", {}, en("noCong")),
     el("p", { class: "hint" }, en("noCongHint")),
     el("div", { style: { height: "18px" } }),

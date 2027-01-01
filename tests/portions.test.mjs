@@ -2,7 +2,7 @@ import "./_env.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-const { portionMatrix } = await import("../js/views/portions.js");
+const { portionMatrix, monthStudentParts } = await import("../js/views/portions.js");
 
 const clm = [
   { date: "2026-07-15", sections: {
@@ -37,4 +37,78 @@ test("portionMatrix: codes, roles, month placement, year filter", () => {
 
 test("portionMatrix: empty when no docs match the year", () => {
   assert.deepEqual(portionMatrix(2030, clm), {});
+});
+
+/* ---------------- ND (Not Done) + volunteer chips ------------------------- */
+
+const ndClm = [
+  { id: "w1", date: "2026-07-15", sections: {
+    treasures: [{ assignee: "p1" }, { assignee: "p2" },
+                { assignee: "p3", nd: [{ id: "p7", slot: "assignee" }] }],   // BR reassigned away from p7
+    apply: [
+      { type: "SC", assignee: "p4", assistant: "p5",
+        vol: { assignee: true },                                             // p4 volunteered
+        nd: [{ id: "p8", slot: "assignee" }, { id: "p9", slot: "assistant", vol: true }] },
+      { type: "T", assignee: "p6" },
+    ],
+    living: [{ assignee: "p1", nd: [{ id: "pX", slot: "assignee" }] }],       // not a student part → ignored
+  } },
+];
+
+test("portionMatrix: ND records surface as ND chips carrying the original code", () => {
+  const m = portionMatrix(2026, ndClm);
+  assert.deepEqual(m.p7[6].map((c) => c.code), ["ND"]);
+  assert.equal(m.p7[6][0].of, "BR", "remembers which portion was missed");
+  assert.equal(m.p7[6][0].nd, true);
+  assert.equal(m.p8[6][0].code, "ND");
+  assert.equal(m.p8[6][0].of, "SC");
+  assert.equal(m.p8[6][0].role, "m");
+  assert.equal(m.p9[6][0].role, "a", "ND on the assistant slot keeps the .a suffix");
+  assert.equal(m.p9[6][0].vol, true, "a volunteer who then didn't do it stays flagged");
+});
+
+test("portionMatrix: ND counts toward the Count column (matches the sheet)", () => {
+  const m = portionMatrix(2026, ndClm);
+  const total = (id) => (m[id] || []).reduce((n, a) => n + a.length, 0);
+  assert.equal(total("p7"), 1);
+  assert.equal(total("p8"), 1);
+  assert.equal(total("p9"), 1);
+});
+
+test("portionMatrix: volunteer flag rides on the live assignment chip", () => {
+  const m = portionMatrix(2026, ndClm);
+  const sc = m.p4[6].find((c) => c.code === "SC");
+  assert.equal(sc.vol, true);
+  assert.equal(m.p5[6].find((c) => c.code === "SC").vol, false, "assistant wasn't flagged");
+  assert.equal(m.p6[6][0].vol, false);
+});
+
+test("portionMatrix: ND on a non-student part is ignored", () => {
+  const m = portionMatrix(2026, ndClm);
+  assert.equal(m.pX, undefined, "living-section ND is not a student portion");
+});
+
+test("portionMatrix: chips locate their part so the cell editor can act", () => {
+  const m = portionMatrix(2026, ndClm);
+  const chip = m.p8[6][0];
+  assert.equal(chip.weekId, "w1");
+  assert.equal(chip.date, "2026-07-15");
+  assert.equal(chip.secKey, "apply");
+  assert.equal(chip.idx, 0);
+  assert.equal(chip.slot, "assignee");
+});
+
+test("monthStudentParts: every student slot in the month, with its holder", () => {
+  const slots = monthStudentParts(2026, 6, ndClm);   // July
+  // BR (1 slot) + apply part 0 (2 slots) + apply part 1 (2 slots) = 5
+  assert.equal(slots.length, 5);
+  assert.deepEqual(slots.map((s) => s.code), ["BR", "SC", "SC", "T", "T"]);
+  assert.deepEqual(slots.map((s) => s.slot), ["assignee", "assignee", "assistant", "assignee", "assistant"]);
+  assert.equal(slots.find((s) => s.code === "BR").holder, "p3");
+  assert.equal(slots.find((s) => s.code === "T" && s.slot === "assistant").holder, null);
+  assert.equal(slots.find((s) => s.code === "BR").no, 3, "Bible Reading is part 3");
+});
+
+test("monthStudentParts: other months are excluded", () => {
+  assert.deepEqual(monthStudentParts(2026, 0, ndClm), []);
 });

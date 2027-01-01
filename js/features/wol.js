@@ -5,6 +5,7 @@
 // The image URLs themselves render in-app straight from the wol CDN (no CORS).
 // ============================================================================
 import { api } from "../api.js";
+import { getLang } from "../i18n.js";
 
 const WOL_BASE = "https://wol.jw.org";
 const MONTHS = ["january", "february", "march", "april", "may", "june",
@@ -231,12 +232,24 @@ export function pendingWeekDates(existingDates, candidates) {
 // fetched via the batch endpoint and one fetched via /wol/fetch share a slot.
 const _cache = new Map();   // normPath -> Promise<string html>
 const norm = (p) => String(p).replace(/^\/+/, "");
+
+// wol.jw.org sometimes answers our server with a bot-check page (HTTP 200, no
+// workbook in it). Say so plainly instead of reporting "nothing found".
+export const isBotCheck = (html) => /awsWafCookieDomainList|AwsWafIntegration|window\.gokuProps/i.test(String(html || "").slice(0, 6000));
+function readable(html) {
+  if (!isBotCheck(html)) return html;
+  const e = new Error(getLang() === "ta"
+    ? "wol.jw.org இப்போது தானியங்கி அணுகலை அனுமதிக்கவில்லை. வாரத்தை நீங்களே சேர்க்கவும்."
+    : "wol.jw.org is not allowing automatic access right now. Please add the week by hand.");
+  e.code = "wol_blocked";
+  throw e;
+}
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function wolCached(path) {
   const key = norm(path);
   if (_cache.has(key)) return _cache.get(key);
-  const p = api.wolFetch(key).catch((e) => { _cache.delete(key); throw e; });
+  const p = api.wolFetch(key).then(readable).catch((e) => { _cache.delete(key); throw e; });
   _cache.set(key, p);
   return p;
 }
@@ -303,7 +316,10 @@ async function batchFetch(paths, onProgress) {
       if (st.finished) {
         const errors = st.errors || {};
         const { bodies, failed } = assembleBatch(missing, st.results, errors);
-        for (const key of Object.keys(bodies)) deferreds[key].resolve(bodies[key]);
+        for (const key of Object.keys(bodies)) {
+          try { deferreds[key].resolve(readable(bodies[key])); }
+          catch (e) { _cache.delete(key); deferreds[key].reject(e); }
+        }
         for (const key of failed) {
           _cache.delete(key);   // failed path — let a later single fetch retry it
           deferreds[key].reject(new Error(errors[key] || "wol fetch failed"));

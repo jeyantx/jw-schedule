@@ -4,18 +4,21 @@
 // ============================================================================
 import { store, uid } from "../store.js";
 import { api } from "../api.js";
-import { CLM_SECTIONS, ROLES } from "../config.js";
+import { CLM_SECTIONS, ROLES, PORTION_NAMES, roleLabel } from "../config.js";
 import { getLang, t, tc } from "../i18n.js";
-import { el, icon, toast, combo, confirmDialog, drawer, modal } from "../ui.js";
+import { el, icon, toast, combo, drawer, modal, menu, toolbar } from "../ui.js";
+import { statusText } from "./status.js";
 import { S, inMonth, monthName, fmtDate, monthDates } from "../state.js";
-import { kindMeetingDays, pubLabel, contentLangFor } from "../features/boards.js";
+import { kindMeetingDays, pubLabel, contentLangFor, congLabel, monthStatus } from "../features/boards.js";
 import { missingSince, recentRepeats, statsFor, collectAssignments } from "../features/intelligence.js";
 import { fetchWeekImages, matchWeekImage, fetchMonthPrograms, fetchWeekProgram, matchWeek, pendingWeekDates, workbookMonthPath } from "../features/wol.js";
-import { buildClmHtml, buildClmWeekHtml } from "../features/clmSheet.js";
+import { buildClmHtml, buildClmWeekHtml, clmTitle } from "../features/clmSheet.js";
+import { DAY_TINTS } from "../features/clmTemplate.js";
 import { toPastel, spreadDistinct, sampleImageColor, hexToRgb, hslToHex } from "../features/weekTint.js";
 import { exportMenu } from "../features/pdf.js";
 import { assetDataUri } from "../features/assets.js";
 import { clmIcon } from "../features/clmIcons.js";
+import { isStudentPart, isVolunteer, ndList, reassign, removeNd } from "../features/ndPortions.js";
 
 let editing = null; // { weekId, path, type }
 // BUG 6: one auto-fill at a time. Module-level so the flag survives re-renders;
@@ -30,6 +33,9 @@ function wolImageDataUri(url) {
   if (_imgUriCache.has(url)) return _imgUriCache.get(url);
   const p = api.wolImage(url)
     .then((blob) => new Promise((resolve) => {
+      // A blocked lookup comes back empty or as a web page; printing that would
+      // leave a broken-picture icon on the sheet.
+      if (!blob.size || !/^image\//.test(blob.type)) return resolve("");
       const fr = new FileReader();
       fr.onload = () => resolve(String(fr.result || ""));
       fr.onerror = () => resolve("");
@@ -37,6 +43,7 @@ function wolImageDataUri(url) {
     }))
     .catch(() => "");   // fetch failed → "" → template renders no image cell content
   _imgUriCache.set(url, p);
+  p.then((uri) => { if (!uri) _imgUriCache.delete(url); });   // try again next time
   return p;
 }
 // Same session cache as export (data URI) reused as a Blob for canvas colour
@@ -57,7 +64,7 @@ async function embedWeekImages(weeks) {
   }));
 }
 // Ministry-portion type codes (apply section) — feed the Student Portions matrix.
-export const PORTION_TYPES = ["SC", "FU", "MD", "EB", "T"];
+export const PORTION_TYPES = Object.keys(PORTION_NAMES);
 
 // Eight evenly-spread pale pastels offered in the week-colour picker. Built via
 // hslToHex (high L / modest S) so every preset is guaranteed light enough for
@@ -78,7 +85,14 @@ export function renderClm() {
   const weeks = store.get("clm").filter((w) => inMonth(w.date)).sort((a, b) => (a.date || "").localeCompare(b.date || ""));
   const pubs = store.get("publishers");
   // Names shown on the week cards / exported sheet → content language.
-  const pubName = (id) => { const p = pubs.find((x) => x.id === id); return p ? pubLabel(p, clang) : (id || ""); };
+  // Names carry Br./Sr. exactly as they print; a deleted publisher never shows as a raw id.
+  const pubName = (id) => {
+    if (!id) return "";
+    const p = pubs.find((x) => x.id === id);
+    if (!p) return t("removedPerson");
+    const raw = pubLabel(p, clang);
+    return /^(Br|Sr)\./.test(raw) ? raw : `${p.gender === "sister" ? "Sr." : "Br."} ${raw}`;
+  };
 
   const commit = (next) => {
     const all = store.get("clm").slice();
@@ -105,35 +119,18 @@ export function renderClm() {
     return parts.join(" · ");
   };
 
-  /* -- toolbar -- */
-  const datePick = el("input", { class: "input", type: "date", style: { width: "170px" }, value: defaultDate() });
-  const addBtn = el("button", { class: "btn btn-primary", onClick: () => {
-    const d = datePick.value; if (!d) return toast(t("date"), "danger");
-    if (store.get("clm").some((w) => w.date === d)) return toast(L("இந்த வாரம் ஏற்கெனவே உள்ளது", "Week exists"), "danger");
-    chooseAdd(d);
-  } }, icon("plus", 16), t("addWeek"));
-  const dupBtn = el("button", { class: "btn", onClick: duplicateLast }, icon("copy", 16), t("duplicate"));
+  /* -- toolbar: the everyday actions as buttons, the rest under "More" -- */
+  const addBtn = el("button", { class: "btn", onClick: () => chooseAdd(defaultDate()) }, icon("plus", 16), t("addWeek"));
   const helperBtn = el("button", { class: "btn", onClick: openHelper }, icon("userCheck", 16), t("helper"));
-  const imgBtn = el("button", { class: "btn", onClick: loadImages }, icon("calendar", 16), t("images"));
-  const autoBtn = el("button", { class: "btn", disabled: autofillRunning,
-    onClick: () => { if (autofillRunning) return toast(L("ஏற்கனவே இயங்குகிறது", "Already running"), "danger"); autoFillMonth(); } },
-    icon("globe", 16), t("autoFillMonth"));
-  const colorBtn = el("button", { class: "btn", disabled: autofillRunning,
-    onClick: () => { if (autofillRunning) return toast(L("ஏற்கனவே இயங்குகிறது", "Already running"), "danger"); autoColorMonth(); } },
-    icon("palette", 16), L("மாதம் வண்ணமிடு", "Auto-color month"));
-  const notesBtn = el("button", { class: "btn", onClick: openNotes }, icon("pencil", 16), L("குறிப்பு", "Notes"));
-  const pdfBtn = el("button", { class: "btn", onClick: doExport }, icon("share", 16), lang === "ta" ? "ஏற்றுமதி" : "Export");
-
-  const toolbar = el("div", { class: "clm-toolbar" },
-    canEdit ? el("div", { class: "row" }, datePick, addBtn) : null,
-    canEdit && weeks.length ? dupBtn : null,
-    canEdit ? helperBtn : null,
-    canEdit ? autoBtn : null,
-    canEdit && weeks.length ? imgBtn : null,
-    canEdit && weeks.length ? colorBtn : null,
-    canEdit ? notesBtn : null,
-    el("div", { class: "grow" }),
-    weeks.length ? pdfBtn : null);
+  const autoBtn = el("button", { class: "btn", disabled: autofillRunning, onClick: autoFillMonth }, icon("wand", 16), t("autoFillMonth"));
+  const pdfBtn = el("button", { class: "btn btn-primary", onClick: doExport }, icon("share", 16), lang === "ta" ? "ஏற்றுமதி" : "Export");
+  const moreBtn = el("button", { class: "btn btn-icon", title: t("more"), "aria-label": t("more"), onClick: () => menu(moreBtn, [
+    { label: t("duplicate"), icon: "copy", onClick: duplicateLast },
+    weeks.length && { label: L("வாரப் படங்களை ஏற்று", "Load week pictures"), icon: "image", onClick: loadImages },
+    weeks.length && { label: L("மாதம் வண்ணமிடு", "Colour the month"), icon: "palette", disabled: autofillRunning, onClick: autoColorMonth },
+    "-",
+    { label: L("குறிப்புகளைத் திருத்து", "Edit notes"), icon: "pencil", onClick: openNotes },
+  ]) }, icon("more", 18));
 
   /* -- grid: saved weeks + ghost placeholders for the month's midweek dates -- */
   // Skipped dates (memorial / convention) the congregation marked "no meeting".
@@ -158,17 +155,28 @@ export function renderClm() {
     ...skipStrips.map((d) => ({ date: d, node: () => skipStrip(d) })),
   ].sort((a, b) => a.date.localeCompare(b.date));
 
-  let gridInner;
-  if (!items.length) {
-    gridInner = el("div", { class: "empty" }, clmIcon("treasures", 40) || icon("gem", 40),
-      el("p", {}, `${monthName(S.month, lang)} — ${t("noCong") ? "no weeks yet" : ""}`),
-      canEdit ? el("p", { class: "hint" }, `${t("addWeek")} ↑`) : null);
-  } else {
-    gridInner = el("div", { class: "clm-grid" }, items.map((it) => it.node()));
-  }
+  // Tint by position, same fallback order as the exported sheet, so an uncoloured
+  // week looks identical on screen and in print.
+  const sheetTints = ((store.get("meta") || {}).sheet || {}).tints || [];
+  const tintOf = (w) => w.tint || sheetTints[weeks.indexOf(w)] || DAY_TINTS[weeks.indexOf(w) % DAY_TINTS.length];
 
-  const head = el("div", { class: "view-head" }, el("h2", {}, t("clm")), el("p", {}, monthName(S.month, lang)));
-  return el("div", { class: "view" }, head, toolbar, notesStrip(), el("div", { class: "clm-scroll" }, gridInner));
+  const missing = ghostDates.length;
+  const status = monthStatus("clm", ghostDates, weeks);
+  const head = toolbar(statusText(status, lang),
+    canEdit ? addBtn : el("span", { class: "tag" }, t("viewOnlyNote")),
+    canEdit && missing ? autoBtn : null,
+    canEdit ? helperBtn : null,
+    canEdit ? moreBtn : null,
+    weeks.length ? pdfBtn : null);
+
+  const sheet = items.length
+    ? el("div", { class: "clm-sheet" },
+        el("div", { class: "clm-title" }, clmTitle(congLabel(clang), clang), el("span", {}, monthName(S.month, clang))),
+        el("div", { class: "clm-scroll" }, el("div", { class: "clm-grid" }, items.map((it) => it.node()))),
+        notesStrip())
+    : el("div", { class: "empty" }, clmIcon("treasures", 40),
+        el("p", {}, L("இந்த மாதத்திற்கு அட்டவணை இன்னும் இல்லை", "No schedule for this month yet")));
+  return el("div", { class: "view clm-view" }, head, sheet);
 
   /* ---------- week card ---------- */
   function weekCard(w) {
@@ -177,46 +185,62 @@ export function renderClm() {
     const used = {};
     conflictIds(w).forEach((id) => { if (id) used[id] = (used[id] || 0) + 1; });
 
-    const card = el("div", { class: "clm-week" });
-    // The week's theme colour tints the header in-app exactly as it will in the
-    // exported sheet (it is a pale pastel). The `tinted` class then forces a fixed
-    // dark ink on the whole head (css/clm.css) so the date/icons stay readable in
-    // BOTH themes — in dark mode the theme text colour is light, which would be
-    // invisible on a light pastel (Issue 1, reported on mobile).
-    card.append(el("div", { class: "clm-week-head" + (w.tint ? " tinted" : ""), ...(w.tint ? { style: { background: w.tint } } : {}) },
-      w.image ? el("img", { class: "wk-thumb", src: w.image, alt: "", loading: "lazy" }) : null,
-      el("button", { class: "clm-date", type: "button",
-        title: lang === "ta" ? "தேதி விருப்பங்கள்" : "Date options",
-        "aria-label": lang === "ta" ? "தேதி விருப்பங்கள்" : "Date options",
-        onClick: () => weekDateMenu(w) }, fmtDate(w.date, clang)),
-      canEdit ? el("button", { class: "clm-swatch", type: "button",
-        title: L("வார வண்ணம்", "Week color"), "aria-label": L("வார வண்ணம்", "Week color"),
-        ...(w.tint ? { style: { background: w.tint } } : {}),
-        onClick: () => openTintPicker(w) }, w.tint ? null : icon("palette", 13)) : null,
-      el("span", { class: "row", style: { gap: "2px" } },
-        el("button", { class: "btn btn-icon btn-ghost btn-sm", title: lang === "ta" ? "வார அட்டவணை (WhatsApp)" : "Weekly sheet",
-          onClick: () => doExportWeek(w) }, icon("share", 14)),
-        canEdit ? el("button", { class: "btn btn-icon btn-ghost btn-sm", title: t("delete"),
-          onClick: async () => { if (await confirmDialog(t("confirmDelete"))) { store.set("clm", store.get("clm").filter((x) => x.id !== w.id)); toast(t("saved"), "ok"); } } }, icon("trash", 15)) : null)));
+    // `tint` colours the date block and the label column, as on the printed sheet.
+    const card = el("article", { class: "clm-week" });
+    card.style.setProperty("--tint", tintOf(w));
 
-    card.append(labelLine(tc("chairman"), personCell(w, "chairman", "clm.chairman", "brother", used)));
-    card.append(labelLine(tc("prayer"), personCell(w, "openingPrayer", "clm.prayer", "brother", used)));
+    const more = el("button", { class: "clm-wk-btn", type: "button", title: t("more"), "aria-label": t("more"), onClick: () => menu(more, [
+      { label: L("இந்த வாரத்தைப் பகிர்", "Share this week"), icon: "share", onClick: () => doExportWeek(w) },
+      { label: L("wol.jw.org பக்கம் திற", "Open wol.jw.org"), icon: "external", onClick: () => openWol(w.date) },
+      canEdit && "-",
+      canEdit && { label: L("தேதியை மாற்று", "Change date"), icon: "calendar", onClick: () => weekDateMenu(w) },
+      canEdit && { label: L("வார வண்ணம்", "Week colour"), icon: "palette", onClick: () => openTintPicker(w) },
+      canEdit && "-",
+      canEdit && { label: L("வாரத்தை நீக்கு", "Delete week"), icon: "trash", danger: true, onClick: () => removeWeek(w) },
+    ]) }, icon("more", 16));
+    card.append(el("header", { class: "clm-week-head" },
+      el("div", { class: "clm-photo" }, w.image ? el("img", { src: w.image, alt: "", loading: "lazy" }) : icon("calendar", 22)),
+      el("div", { class: "clm-date" }, fmtDate(w.date, clang)),
+      more));
+
+    card.append(labelLine(tc("chairman"), personCell(w, "chairman", "clm.chairman", "brother", used), "first"));
+    card.append(labelLine(tc("prayer"), personCell(w, "openingPrayer", "clm.prayer", "brother", {})));
 
     let n = 0;
     CLM_SECTIONS.forEach((sec) => {
-      card.append(el("div", { class: `clm-sec ${sec.cls}` }, clmIcon(sec.key, 15) || icon(sec.icon, 15), sec[clang] || sec.en));
       const parts = (w.sections && w.sections[sec.key]) || [];
-      parts.forEach((p, i) => {
-        n++; card.append(partRow(w, sec.key, i, p, n, used));
-        // insert affordance BETWEEN parts — splices a blank part after index i
-        if (canEdit && i < parts.length - 1) card.append(insertLine(w, sec.key, i));
-      });
-      if (canEdit) card.append(el("button", { class: "btn btn-ghost btn-sm", style: { margin: "4px 8px 8px", color: "var(--text-3)" },
-        onClick: () => { p_add(w, sec.key); } }, icon("plus", 14), sec[lang] || sec.en));
+      card.append(el("div", { class: `clm-sec ${sec.cls}` },
+        el("span", { class: "clm-sec-icon" }, clmIcon(sec.key, 24)),
+        el("span", { class: "clm-sec-name" }, sec[clang] || sec.en),
+        canEdit ? el("button", { class: "clm-sec-add", type: "button",
+          title: L("பகுதி சேர்", "Add a part"), "aria-label": `${L("பகுதி சேர்", "Add a part")} — ${sec[lang] || sec.en}`,
+          onClick: () => p_add(w, sec.key) }, icon("plus", 14)) : null));
+
+      // The Bible Study sits on its own row under the other living parts. In a
+      // week without one (circuit overseer's visit) the last part takes its place,
+      // so the bottom rows still line up across the month.
+      const last = parts.length - 1;
+      const tail = sec.key === "living" && last >= 0 && (isCbsPart(parts[last]) || last > 0) ? parts[last] : null;
+      const band = el("div", { class: `clm-band ${sec.cls}` });
+      parts.forEach((p, i) => { if (p !== tail) band.append(partRow(w, sec.key, i, p, ++n, used, i < last)); });
+      card.append(band);
+      if (sec.key === "living") {
+        const cbs = tail && isCbsPart(tail);
+        card.append(tail ? el("div", { class: `clm-band tail ${cbs ? "" : "no-reader"}` }, partRow(w, sec.key, last, tail, ++n, used, false))
+          : el("div", { class: "clm-band tail no-reader" }));
+        if (cbs) card.append(labelLine(tc("reading"), readerCell(w, `sections.living.${last}`, used), "reader"));
+      }
     });
 
-    card.append(labelLine(tc("prayer"), personCell(w, "closingPrayer", "clm.prayer", "brother", used)));
+    card.append(labelLine(tc("prayer"), personCell(w, "closingPrayer", "clm.prayer", "brother", {}), "last"));
     return card;
+  }
+
+  // Delete straight away with an Undo, instead of a question every time.
+  function removeWeek(w) {
+    store.set("clm", store.get("clm").filter((x) => x.id !== w.id));
+    toast(`${t("removed")} · ${fmtDate(w.date, lang)}`, "", { action: { label: t("undo"),
+      onClick: () => { if (!store.get("clm").some((x) => x.id === w.id)) commit(w); } } });
   }
 
   // Placeholder for a midweek date with no saved week yet — UI-only (never
@@ -226,24 +250,24 @@ export function renderClm() {
     return el("div", { class: "clm-week ghost", role: "button", tabIndex: 0,
       onClick: () => chooseAdd(date),
       onKeydown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); chooseAdd(date); } } },
-      el("div", { class: "clm-week-head" }, fmtDate(date, clang),
-        el("button", { class: "ghost-skip", type: "button",
+      el("div", { class: "clm-week-head" },
+        el("div", { class: "clm-photo" }, icon("calendar", 22)),
+        el("div", { class: "clm-date" }, fmtDate(date, clang)),
+        el("button", { class: "clm-wk-btn", type: "button",
           title: L("கூட்டம் இல்லை (நினைவு/மாநாடு)", "No meeting (memorial/convention)"),
           "aria-label": L("கூட்டம் இல்லை", "No meeting"),
-          onClick: (e) => { e.stopPropagation(); addSkip(date); } }, icon("x", 13))),
-      el("div", { class: "ghost-add" }, icon("plus", 16), el("span", {}, t("addWeek"))));
+          onClick: (e) => { e.stopPropagation(); addSkip(date); } }, icon("x", 14))),
+      el("div", { class: "ghost-add" }, icon("plus", 20), el("span", {}, t("addWeek"))));
   }
 
-  // Slim muted strip for a date the congregation marked "no meeting". A restore
-  // (+) action removes it from clmSkip so the ghost card comes back — Issue 3.
+  // A date marked "no meeting": same footprint as a week so the month still reads
+  // left to right; one click brings the empty week back.
   function skipStrip(date) {
-    return el("div", { class: "clm-skip-strip" },
-      el("span", {}, fmtDate(date, clang)),
-      el("span", { class: "clm-skip-note" }, L("· கூட்டம் இல்லை (நினைவு/மாநாடு)", "· No meeting (memorial/convention)")),
-      el("div", { class: "grow" }),
-      canEdit ? el("button", { class: "btn btn-icon btn-ghost btn-sm", type: "button",
-        title: L("மீட்டமை", "Restore"), "aria-label": L("மீட்டமை", "Restore"),
-        onClick: () => removeSkip(date) }, icon("plus", 15)) : null);
+    return el("div", { class: "clm-week ghost skipped" },
+      el("div", { class: "clm-week-head" }, el("div", { class: "clm-photo" }, icon("calendar", 22)), el("div", { class: "clm-date" }, fmtDate(date, clang))),
+      el("div", { class: "ghost-add" }, el("span", {}, L("கூட்டம் இல்லை", "No meeting")),
+        el("span", { class: "hint" }, L("நினைவு / மாநாடு", "Memorial / convention")),
+        canEdit ? el("button", { class: "btn btn-sm", type: "button", onClick: () => removeSkip(date) }, L("மீட்டமை", "Restore")) : null));
   }
 
   // clmSkip is stored on meta.sheet (same per-congregation store as clmNotes /
@@ -264,46 +288,36 @@ export function renderClm() {
     toast(t("saved"), "ok");
   }
 
-  function labelLine(label, valueNode) {
-    return el("div", { class: "clm-line" }, el("span", { class: "lbl" }, label), valueNode);
+  function labelLine(label, valueNode, mod = "") {
+    return el("div", { class: `clm-line ${mod}` }, el("span", { class: "lbl" }, label), el("div", { class: "who" }, valueNode));
   }
 
-  // Thin hover-reveal insert line between two parts → adds a blank part after idx.
+  // Thin hover-reveal line on a part's lower edge → adds a blank part after idx.
   function insertLine(w, secKey, idx) {
-    return el("div", { class: "clm-insert", role: "button", tabIndex: 0,
-      title: lang === "ta" ? "இங்கே பகுதி சேர்" : "Insert part here",
-      "aria-label": lang === "ta" ? "இங்கே பகுதி சேர்" : "Insert part here",
-      onClick: () => p_insert(w, secKey, idx),
-      onKeydown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); p_insert(w, secKey, idx); } } },
-      el("span", { class: "clm-insert-btn" }, icon("plus", 12)));
+    const label = L("இங்கே பகுதி சேர்", "Insert part here");
+    return el("button", { class: "clm-insert", type: "button", title: label, "aria-label": label,
+      onClick: () => p_insert(w, secKey, idx) }, el("span", { class: "clm-insert-btn" }, icon("plus", 12)));
   }
 
-  // Click the week date → small modal: change the date (dup-guarded) or open the
-  // matching wol.jw.org workbook page. No per-week doc URL is stored, so this
-  // opens the workbook MONTH page for the week's date.
+  // No per-week doc URL is stored, so this opens the workbook MONTH page.
+  function openWol(date) {
+    window.open(`https://wol.jw.org/${workbookMonthPath(new Date((date || firstOfMonthIso()) + "T00:00:00"), "en")}`, "_blank", "noopener");
+  }
+
   function weekDateMenu(w) {
     const dateInp = el("input", { class: "input", type: "date", value: w.date || "" });
-    const base = (w.date || firstOfMonthIso()) + "T00:00:00";
-    const wolUrl = `https://wol.jw.org/${workbookMonthPath(new Date(base), "en")}`;
-    const body = el("div", { style: { display: "flex", flexDirection: "column", gap: "14px" } });
-    let close = () => {};
-    if (canEdit) {
-      body.append(el("div", { class: "field" },
-        el("label", {}, L("தேதியை மாற்று", "Change date")),
-        el("div", { class: "row", style: { gap: "8px" } }, dateInp,
-          el("button", { class: "btn btn-primary", onClick: () => {
-            const d = dateInp.value;
-            if (!d) return toast(t("date"), "danger");
-            if (d !== w.date && store.get("clm").some((x) => x.date === d))
-              return toast(L("இந்த வாரம் ஏற்கெனவே உள்ளது", "Week exists"), "danger");
-            const next = clone(w); next.date = d; editing = null; commit(next);
-            toast(t("saved"), "ok"); close();
-          } }, L("சேமி", "Save")))));
-    }
-    body.append(el("button", { class: "btn", style: { justifyContent: "flex-start" },
-      onClick: () => window.open(wolUrl, "_blank", "noopener") },
-      icon("globe", 16), L("wol.jw.org பக்கம் திற", "Open wol.jw.org")));
-    close = modal({ title: fmtDate(w.date, lang), body }).close;
+    modal({ title: L("தேதியை மாற்று", "Change date"), body: el("div", { class: "field" }, el("label", {}, t("date")), dateInp), actions: [
+      { label: t("cancel"), onClick: (c) => c() },
+      { label: t("save"), class: "btn-primary", onClick: (c) => {
+        const d = dateInp.value;
+        if (!d) return toast(t("date"), "danger");
+        if (d !== w.date && store.get("clm").some((x) => x.date === d)) return toast(L("இந்த வாரம் ஏற்கெனவே உள்ளது", "Week exists"), "danger");
+        const next = clone(w); next.date = d; editing = null; commit(next);
+        // follow the week if it moved to another month, so it doesn't seem to vanish
+        if (!inMonth(d)) { S.month = new Date(+d.slice(0, 4), +d.slice(5, 7) - 1, 1); S.refresh(); }
+        toast(t("saved"), "ok"); c();
+      } },
+    ] });
   }
 
   // Per-week theme colour picker. A row of light presets + a native colour input
@@ -352,104 +366,276 @@ export function renderClm() {
     close = modal({ title: L("வார வண்ணம்", "Week color"), body }).close;
   }
 
-  function partRow(w, secKey, idx, part, no, used) {
+  function partRow(w, secKey, idx, part, no, used, insertAfter) {
     const base = `sections.${secKey}.${idx}`;
-    // CBS detection stays true even after the reader is cleared: the `cbs` flag
-    // and the conductor role persist, so the add-reader affordance never vanishes.
-    const isCbs = !!part.cbs || part.reader === true || typeof part.reader === "string" || part.role === "clm.cbs.conductor";
+    // Student portions (apply parts + the Bible Reading) carry ND / volunteer
+    // bookkeeping; ctx lets the person cells open the reassign dialog.
+    const student = isStudentPart(secKey, idx);
+    const ctx = student ? { secKey, idx, part } : null;
     const who = el("div", { class: "who" });
-    who.append(personCell(w, `${base}.assignee`, part.role || "clm.student", part.gender, used, secKey === "living"));
-    if (secKey === "apply") who.append(assistantCell(w, `${base}.assistant`, part.role || "clm.student", part.gender, used));
-    if (isCbs) who.append(readerCell(w, base, used, tc("reader")));
+    who.append(personCell(w, `${base}.assignee`, part.role || "clm.student", part.gender, used, secKey === "living",
+      ctx && { ...ctx, slot: "assignee" }));
+    if (secKey === "apply") who.append(assistantCell(w, `${base}.assistant`, part.role || "clm.student", part.gender, used,
+      ctx && { ...ctx, slot: "assistant" }));
+    if (student && ndList(part).length) who.append(ndMarks(w, secKey, idx, part));
 
-    const minCell = el("span", { class: "min cell", onClick: canEdit ? () => startEdit(w, `${base}.min`, "min") : null },
-      editing && editing.weekId === w.id && editing.path === `${base}.min`
-        ? minInput(w, `${base}.min`)
-        : (part.min ? `${part.min} ${clang === "ta" ? "நிமி" : "min"}` : "—"));
+    const unit = clang === "ta" ? "நிமி" : "min";
+    const minPath = `${base}.min`;
+    const minCell = editing && editing.weekId === w.id && editing.path === minPath
+      ? el("span", { class: "min" }, minInput(w, minPath))
+      : el("span", { class: "min cell", ...editProps(() => startEdit(w, minPath, "min")) }, part.min ? `${part.min} ${unit}` : "—");
 
     // Apply-section portion type (SC/FU/MD/EB/T) — feeds the portions matrix.
-    const typeSel = (canEdit && secKey === "apply")
-      ? el("select", { class: "type-chip", title: lang === "ta" ? "பகுதி வகை" : "Portion type",
+    const typeLabel = lang === "ta" ? "பகுதி வகை" : "Portion type";
+    const typeSel = secKey !== "apply" ? null : canEdit
+      ? el("select", { class: "type-chip", title: typeLabel, "aria-label": typeLabel,
           onChange: (e) => { const next = clone(w); setPath(next, `${base}.type`, e.target.value || null); editing = null; commit(next); } },
           el("option", { value: "" }, "—"),
           ...PORTION_TYPES.map((c) => el("option", { value: c, selected: part.type === c }, c)))
-      : (secKey === "apply" && part.type ? el("span", { class: "type-chip static" }, part.type) : null);
-    const col2 = el("div", { class: "min-col" }, minCell, typeSel);
+      : (part.type ? el("span", { class: "type-chip static" }, part.type) : null);
 
-    const row = el("div", { class: "clm-part" }, el("span", { class: "no" }, no), col2, who);
-    if (canEdit) row.append(el("button", { class: "rm", title: t("delete"), onClick: () => p_remove(w, secKey, idx) }, "✕"));
-    return row;
+    const noBtn = el("button", { class: "no", type: "button", "aria-haspopup": "dialog",
+      "aria-label": `${no}. ${part.title || partKind(secKey, idx, part) || L("விவரங்கள்", "Details")}` }, String(no));
+    partDetails(noBtn, w, secKey, idx, part, no);
+    return el("div", { class: "clm-part" },
+      noBtn, minCell, who,
+      el("span", { class: "tools" }, typeSel,
+        canEdit ? el("button", { class: "rm", type: "button", title: L("பகுதியை நீக்கு", "Remove part"), "aria-label": L("பகுதியை நீக்கு", "Remove part"),
+          onClick: () => p_remove(w, secKey, idx) }, icon("x", 13)) : null),
+      canEdit && insertAfter ? insertLine(w, secKey, idx) : null);
+  }
+
+  /* ---------- ND (Not Done) + volunteer bookkeeping ---------- */
+  // Small "ND · <name>" chips under a student part, each removable.
+  function ndMarks(w, secKey, idx, part) {
+    return el("span", { class: "nd-marks" }, ndList(part).map((r) =>
+      el("span", { class: `nd-chip ${r.vol ? "vol" : ""}`,
+        title: `${t("notDone")}${r.slot === "assistant" ? ` · ${t("assistant")}` : ""}${r.vol ? ` · ${t("volunteer")}` : ""}${canEdit ? ` — ${t("removeNd")}` : ""}`,
+        onClick: canEdit ? (e) => {
+          e.stopPropagation();
+          const next = clone(w);
+          removeNd(next.sections[secKey][idx], r.id, r.slot);
+          editing = null; commit(next);
+        } : null },
+      "ND ", pubName(r.id))));
+  }
+
+  // Someone is already down for this portion: switch them, either leaving no
+  // trace or recording that they did not do it. Both choices are always shown.
+  function openSwitch(w, ctx, role, gender) {
+    const { secKey, idx, slot } = ctx, part = w.sections[secKey][idx], prev = part[slot];
+    let nextId = null, layer = null;
+    const volChk = el("input", { type: "checkbox" });
+    const volRow = el("label", { class: "check", hidden: true }, volChk, el("span", { class: "ta" }));
+    const swap = el("button", { class: "choice", type: "button", disabled: true, onClick: () => save(false) },
+      el("b", {}, L("மாற்று மட்டும்", "Just switch")), el("span", { class: "ta" }, L(`${pubName(prev)} பற்றி எந்தப் பதிவும் இருக்காது`, `Nothing is recorded for ${pubName(prev)}`)));
+    const ndName = el("b", {});
+    const nd = el("button", { class: "choice nd", type: "button", onClick: () => save(true) }, ndName,
+      el("span", { class: "ta" }, L(`${pubName(prev)} மாணவர் பகுதிகளில் ND ஆக இருப்பார்; அடுத்த வாய்ப்புக்குக் காத்திருப்பார்`, `${pubName(prev)} shows as ND in Student portions and stays due for a turn`)));
+    const refresh = () => {
+      swap.disabled = !nextId; volRow.hidden = !nextId;
+      volRow.lastChild.textContent = nextId ? `${pubName(nextId)} — ${t("isVolunteer")}` : "";
+      ndName.textContent = nextId ? L("செய்யவில்லை எனக் குறித்து மாற்று", "Mark not done, and switch") : L("செய்யவில்லை எனக் குறி, இடத்தைக் காலியாக விடு", "Mark not done, leave it open");
+    };
+    const save = (markNd) => {
+      const next = clone(w);
+      reassign(next.sections[secKey][idx], slot, nextId, { markNd, volunteer: volChk.checked });
+      layer.close(); change(w, next, nextId ? `${pubName(prev)} → ${pubName(nextId)}` : markNd ? `${pubName(prev)} — ${t("notDone")}` : `${t("removed")} · ${pubName(prev)}`);
+    };
+    const picker = combo({ options: optionsFor(role, gender).filter((o) => o.value !== prev), value: null, autofocus: true,
+      placeholder: L("புதியவரின் பெயர்", "Name of the new person"), onSelect: (v) => { nextId = v; volChk.checked = false; refresh(); if (v) setTimeout(() => swap.focus(), 0); } });
+    refresh();
+    layer = modal({ title: t("changeAssignment"), body: el("div", { class: "form" },
+      el("div", { class: "now" }, el("b", { class: "ta" }, pubName(prev)),
+        el("span", { class: "ta" }, [partKind(secKey, idx, part), slot === "assistant" ? t("assistant") : "", shortIso(w.date)].filter(Boolean).join(" · "))),
+      el("div", { class: "field" }, el("label", {}, L("யாருக்கு மாற்ற வேண்டும்?", "Switch to")), picker), volRow,
+      el("div", { class: "choices" }, swap, nd)),
+      actions: [{ label: L("பெயரை நீக்கு", "Remove the name"), class: "btn-danger-quiet", start: true, onClick: () => { nextId = null; save(false); } }, { label: t("cancel") }] });
+  }
+
+  // Commit with a way back, as long as the week hasn't changed again meanwhile.
+  function change(before, next, message) {
+    editing = null; commit(next);
+    const after = JSON.stringify(next);
+    toast(message, "", { action: { label: t("undo"), onClick: () => {
+      const cur = store.get("clm").find((x) => x.id === before.id);
+      if (cur && JSON.stringify(cur) === after) commit(before);
+      else toast(L("அதன்பிறகு மாற்றங்கள் உள்ளன", "The week has changed since"), "danger");
+    } } });
+  }
+
+  // An empty place being filled: the only question is whether they volunteered.
+  function commitStudentSlot(w, ctx, nextId) {
+    const prevId = getPath(w, `sections.${ctx.secKey}.${ctx.idx}.${ctx.slot}`) || null;
+    if (prevId === nextId) { editing = null; return S.refresh(); }
+    let answered = false;
+    const finish = (close, volunteer) => {
+      answered = true; close();
+      const next = clone(w);
+      reassign(next.sections[ctx.secKey][ctx.idx], ctx.slot, nextId, { volunteer });
+      editing = null; commit(next);
+    };
+    modal({ title: pubName(nextId), body: el("p", { class: "ta" }, L("கடைசி நேரத்தில் தானாக முன்வந்தாரா?", "Did they volunteer at the last minute?")),
+      actions: [{ label: L("ஆம், முன்வந்தார்", "Yes, a volunteer"), onClick: (c) => finish(c, true) },
+        { label: L("இல்லை, வழக்கமான நியமனம்", "No, a normal assignment"), class: "btn-primary", onClick: (c) => finish(c, false) }],
+      onClose: () => { if (!answered) { editing = null; S.refresh(); } } });
+  }
+
+  /* ---------- portion details (hover or tap the number) ---------- */
+  function partKind(secKey, idx, part) {
+    if (secKey === "treasures") return idx === 2 ? L("பைபிள் வாசிப்பு", "Bible reading") : roleLabel(part.role || ["clm.treasures", "clm.gems"][idx] || "clm.treasures", lang);
+    if (secKey === "apply") return PORTION_NAMES[part.type] ? L(...PORTION_NAMES[part.type]) : L("மாணவர் பகுதி", "Student portion");
+    return isCbsPart(part) ? L("சபை பைபிள் படிப்பு", "Congregation Bible study") : L("பகுதி", "Part");
+  }
+
+  function partDetails(btn, w, secKey, idx, part, no) {
+    let pop = null, timer = null, pinned = false;
+    const later = (fn, ms) => { clearTimeout(timer); timer = setTimeout(fn, ms); };
+    const close = () => {
+      clearTimeout(timer); if (!pop) return;
+      pop.remove(); pop = null; pinned = false; btn.setAttribute("aria-expanded", "false");
+      document.removeEventListener("pointerdown", away, true); document.removeEventListener("keydown", esc, true);
+      window.removeEventListener("scroll", close, true); window.removeEventListener("resize", close);
+    };
+    const away = (e) => { if (pop && !pop.contains(e.target) && !btn.contains(e.target)) close(); };
+    const esc = (e) => { if (e.key === "Escape") { e.stopPropagation(); close(); btn.focus({ preventScroll: true }); } };
+    const place = () => {
+      const r = btn.getBoundingClientRect(), b = pop.getBoundingClientRect(), gap = 8;
+      const right = r.right + gap + b.width <= innerWidth - 8;
+      pop.style.left = `${right ? r.right + gap : Math.max(8, Math.min(r.left, innerWidth - b.width - 8))}px`;
+      const top = right ? r.top - 10 : r.bottom + gap + b.height <= innerHeight - 8 ? r.bottom + gap : r.top - gap - b.height;
+      pop.style.top = `${Math.max(8, Math.min(top, innerHeight - b.height - 8))}px`;
+    };
+    const open = () => {
+      if (pop) return;
+      document.querySelectorAll(".part-pop").forEach((n) => n.remove());
+      const sec = CLM_SECTIONS.find((x) => x.key === secKey);
+      const last = (id, role) => memoAll.filter((a) => a.pubId === id && a.role === role && a.date && a.date < w.date).reduce((m, a) => (a.date > m ? a.date : m), "");
+      const person = (label, id, role, vol) => id ? [el("dt", {}, label), el("dd", { class: "ta" }, pubName(id), vol ? ` (${t("volunteer")})` : "",
+        el("small", {}, last(id, role) ? `${L("இதற்கு முன்", "Before this")}: ${shortIso(last(id, role))}` : L("முதல் முறை", "First time")))] : null;
+      const role = part.role || (secKey === "apply" ? "clm.student" : secKey === "living" ? "clm.living" : "clm.treasures");
+      const kind = partKind(secKey, idx, part);
+      const title = el("div", { class: "pp-title" });
+      // the heading already says what kind of part it is: don't print it twice
+      const plain = part.title && part.title === (secKey === "apply" ? PORTION_NAMES[part.type]?.[0] : kind);
+      const show = () => title.replaceChildren(plain ? "" : el("h4", { class: "ta" }, part.title || L("தலைப்பு இல்லை", "No title yet")),
+        canEdit ? el("button", { class: "link", type: "button", onClick: edit }, part.title ? L("தலைப்பைத் திருத்து", "Edit title") : L("தலைப்பைச் சேர்", "Add a title")) : "");
+      const edit = () => {
+        pinned = true;
+        const inp = el("textarea", { class: "input ta", rows: 3, "aria-label": L("தலைப்பு", "Title") }); inp.value = part.title || "";
+        const save = () => { const v = inp.value.replace(/\s+/g, " ").trim(); close(); if (v === (part.title || "")) return;
+          const next = clone(w), q = next.sections[secKey][idx]; if (v) q.title = v; else delete q.title; change(w, next, t("saved")); };
+        inp.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); save(); } });
+        title.replaceChildren(inp, el("div", { class: "row pp-act" }, el("button", { class: "btn btn-sm btn-primary", type: "button", onClick: save }, t("save")), el("button", { class: "btn btn-sm", type: "button", onClick: () => { show(); place(); } }, t("cancel"))));
+        place(); inp.focus({ preventScroll: true });
+      };
+      show();
+      pop = el("div", { class: `part-pop ${sec.cls}`, role: "dialog", "aria-label": `${no}. ${kind}` },
+        el("header", {}, clmIcon(secKey, 20), el("span", {}, `${no}. ${kind}`), part.min ? el("span", { class: "pp-min" }, `${part.min} ${L("நிமி", "min")}`) : null),
+        el("div", { class: "pp-body" }, title,
+          el("dl", {}, person(secKey === "apply" ? L("மாணவர்", "Student") : isCbsPart(part) ? L("நடத்துபவர்", "Conductor") : L("நியமிக்கப்பட்டவர்", "Assigned to"), part.assignee, role, isVolunteer(part, "assignee")),
+            person(t("assistant"), part.assistant, "clm.student", isVolunteer(part, "assistant")),
+            person(t("reader"), typeof part.reader === "string" ? part.reader : null, "clm.cbs.reader"),
+            ndList(part).length ? [el("dt", {}, t("notDone")), el("dd", { class: "ta" }, ndList(part).map((r) => pubName(r.id)).join(", "))] : null)));
+      pop.addEventListener("mouseenter", () => clearTimeout(timer));
+      pop.addEventListener("mouseleave", () => { if (!pinned) later(close, 180); });
+      document.body.append(pop); place(); btn.setAttribute("aria-expanded", "true");
+      document.addEventListener("pointerdown", away, true); document.addEventListener("keydown", esc, true);
+      window.addEventListener("scroll", close, true); window.addEventListener("resize", close);
+    };
+    btn.addEventListener("pointerenter", (e) => { if (e.pointerType === "mouse") later(open, 140); });
+    btn.addEventListener("pointerleave", (e) => { if (e.pointerType === "mouse" && !pinned) later(close, 180); });
+    btn.addEventListener("click", () => { if (pop && pinned) return close(); clearTimeout(timer); open(); pinned = true; });
   }
 
   /* ---------- editable cells ---------- */
-  function personCell(w, path, role, gender, used, allowFree = false) {
+  // Click / Enter / Space open the inline editor; nothing at all for viewers.
+  function editProps(open) {
+    return canEdit ? { role: "button", tabIndex: 0, onClick: open,
+      onKeydown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(); } } } : {};
+  }
+  function isEditingAt(w, path) { return canEdit && editing && editing.weekId === w.id && editing.path === path; }
+  // Left without choosing → put the cell back as it was.
+  function stopEdit(path) { if (editing && editing.path === path) { editing = null; S.refresh(); } }
+
+  // One assignment slot as shown on the sheet, plus its flags: dup (also has
+  // another part that week), warn (not marked as qualified), vol (volunteer).
+  function slotCell(w, path, val, text, { role, used, vol, empty, cls = "", onOpen }) {
+    const dup = val && used[val] > 1;
+    const warn = val && role && !pubs.find((p) => p.id === val && (p.roles || []).includes(role));
+    const tip = [vol && t("volunteer"),
+      dup && L("இந்த வாரம் வேறு பகுதியும் உள்ளது", "Also has another part this week"),
+      warn && L("இந்தப் பொறுப்புக்கு குறிக்கப்படவில்லை", "Not marked for this role")].filter(Boolean).join(" · ");
+    return el("span", { class: `cell ta ${cls} ${text ? "" : "empty"} ${dup ? "dup" : ""} ${warn ? "warn" : ""} ${vol ? "vol" : ""}`,
+      ...(tip ? { title: tip } : {}), ...editProps(onOpen || (() => startEdit(w, path, "person"))) },
+      text || (canEdit ? `+ ${empty || t("assign")}` : "—"), vol ? el("sup", { class: "vol-mark" }, "V") : null);
+  }
+
+  function personCell(w, path, role, gender, used, allowFree = false, ctx = null) {
     const val = getPath(w, path);
-    const isEditingHere = editing && editing.weekId === w.id && editing.path === path;
-    if (canEdit && isEditingHere) {
+    const titlePath = path.replace(".assignee", ".title");
+    const title = allowFree ? getPath(w, titlePath) : null;
+    if (isEditingAt(w, path)) {
       return combo({
-        options: optionsFor(role, gender),
-        value: pubs.some((p) => p.id === val) ? val : null,
-        placeholder: t("unassigned"),
-        allowFree, autofocus: true,
+        options: optionsFor(role, gender), value: val || title || null, placeholder: t("assign"),
+        allowFree, freeOnBlur: false, autofocus: true, onCancel: () => stopEdit(path),
         onSelect: (v) => {
+          const isPerson = pubs.some((p) => p.id === v);
+          if (ctx) return commitStudentSlot(w, ctx, v);
           const next = clone(w);
-          if (allowFree && v && !pubs.some((p) => p.id === v)) { setPath(next, path.replace(".assignee", ".title"), v); setPath(next, path, null); }
-          else { setPath(next, path, v); if (allowFree) setPath(next, path.replace(".assignee", ".title"), null); }
+          // Living parts hold a topic AND a person: choosing a person keeps the
+          // topic; typed text replaces it; clearing removes the person first.
+          if (!allowFree || isPerson) setPath(next, path, v);
+          else if (v) { setPath(next, titlePath, v); setPath(next, path, null); }
+          else if (val) setPath(next, path, null);
+          else setPath(next, titlePath, null);
           editing = null; commit(next);
         },
       });
     }
-    const title = allowFree ? getPath(w, path.replace(".assignee", ".title")) : null;
-    const display = val ? pubName(val) : (title || "");
-    const warn = val && role && !pubs.find((p) => p.id === val && (p.roles || []).includes(role));
-    const conflict = val && used[val] > 1;
-    return el("span", {
-      class: `cell part-title ${display ? "" : "empty"} ${conflict ? "conflict" : warn ? "warn" : ""} ${title ? "ta" : "ta"}`,
-      onClick: canEdit ? () => startEdit(w, path, "person") : null,
-    }, display || tc("unassigned"));
+    return slotCell(w, path, val, val ? pubName(val) : (title || ""), { role, used, vol: ctx && val && isVolunteer(ctx.part, ctx.slot), onOpen: ctx && val ? () => openSwitch(w, ctx, role, gender) : null });
   }
 
-  function assistantCell(w, path, role, gender, used, prefix) {
+  function assistantCell(w, path, role, gender, used, ctx = null) {
     const val = getPath(w, path);
-    const isEditingHere = editing && editing.weekId === w.id && editing.path === path;
-    if (canEdit && isEditingHere) {
-      return combo({ options: optionsFor(role, gender), value: val || null, placeholder: t("assistant"), autofocus: true,
-        onSelect: (v) => { const next = clone(w); setPath(next, path, v); editing = null; commit(next); } });
+    if (isEditingAt(w, path)) {
+      return combo({ options: optionsFor(role, gender), value: val || null, placeholder: t("assistant"), autofocus: true, onCancel: () => stopEdit(path),
+        onSelect: (v) => {
+          if (ctx) return commitStudentSlot(w, ctx, v);
+          const next = clone(w); setPath(next, path, v); editing = null; commit(next);
+        } });
     }
     if (!val && !canEdit) return el("span", {});
-    return el("span", { class: `assistant cell ta ${val ? "" : "empty"}`, onClick: canEdit ? () => startEdit(w, path, "person") : null },
-      val ? `${prefix ? prefix + ": " : "· "}${pubName(val)}` : (canEdit ? `+ ${prefix || t("assistant")}` : ""));
+    // An empty assistant slot stays out of the way until the row is hovered:
+    // talks have no assistant.
+    return slotCell(w, path, val, pubName(val), { role, used, empty: t("assistant"), cls: "assistant", vol: ctx && val && isVolunteer(ctx.part, ctx.slot), onOpen: ctx && val ? () => openSwitch(w, ctx, role, gender) : null });
   }
 
-  // CBS reader cell. Kept separate from assistantCell so clearing the reader
-  // preserves the part's CBS status (reader -> `true` sentinel + cbs flag),
-  // meaning the "+ Reader" affordance is always re-offered and the exported
-  // sheet (clmSheet.js treats reader===true as CBS-with-empty-reader) stays CBS.
-  function readerCell(w, base, used, prefix) {
+  // Bible Study reader, on the வாசிப்பு row. Clearing it keeps the part a Bible
+  // Study (reader -> `true` sentinel + cbs flag), which clmSheet.js relies on.
+  function readerCell(w, base, used) {
     const path = `${base}.reader`;
     const raw = getPath(w, path);
-    const assigned = typeof raw === "string" ? raw : null; // reader===true => CBS but no person
-    const isEditingHere = editing && editing.weekId === w.id && editing.path === path;
-    if (canEdit && isEditingHere) {
-      return combo({ options: optionsFor("clm.cbs.reader", "brother"), value: assigned || null, placeholder: t("reader"), autofocus: true,
+    const val = typeof raw === "string" ? raw : null;
+    if (isEditingAt(w, path)) {
+      return combo({ options: optionsFor("clm.cbs.reader", "brother"), value: val, placeholder: t("reader"), autofocus: true, onCancel: () => stopEdit(path),
         onSelect: (v) => {
           const next = clone(w);
-          setPath(next, `${base}.cbs`, true);   // keep this part marked CBS
-          setPath(next, path, v || true);        // person id, or the CBS sentinel
+          setPath(next, `${base}.cbs`, true);
+          setPath(next, path, v || true);
           editing = null; commit(next);
         } });
     }
-    if (!assigned && !canEdit) return el("span", {});
-    return el("span", { class: `assistant cell ta ${assigned ? "" : "empty"}`, onClick: canEdit ? () => startEdit(w, path, "person") : null },
-      assigned ? `${prefix}: ${pubName(assigned)}` : (canEdit ? `+ ${prefix}` : ""));
+    return slotCell(w, path, val, pubName(val), { role: "clm.cbs.reader", used });
   }
 
   function minInput(w, path) {
-    // 20px tall: nested inside the padded .min.cell (5+20+4 ≈ the 28px display box) so the row doesn't jump
-    const inp = el("input", { class: "input", type: "number", min: 1, max: 90, value: getPath(w, path) || "", style: { width: "44px", height: "20px", padding: "0 4px", fontSize: "var(--fs-xs)" } });
-    const done = () => { const next = clone(w); setPath(next, path, parseInt(inp.value) || null); editing = null; commit(next); };
+    const inp = el("input", { class: "input", type: "number", min: 1, max: 90, value: getPath(w, path) || "" });
+    const done = () => {
+      if ((parseInt(inp.value) || null) === (getPath(w, path) || null)) return stopEdit(path);   // unchanged → no save
+      const next = clone(w); setPath(next, path, parseInt(inp.value) || null); editing = null; commit(next); };
     inp.addEventListener("blur", done);
-    inp.addEventListener("keydown", (e) => { if (e.key === "Enter") inp.blur(); if (e.key === "Escape") { editing = null; S.refresh(); } });
+    inp.addEventListener("keydown", (e) => { if (e.key === "Enter") inp.blur(); if (e.key === "Escape") { inp.value = getPath(w, path) || ""; inp.blur(); } });
     setTimeout(() => inp.focus({ preventScroll: true }), 0);
     return inp;
   }
@@ -468,7 +654,12 @@ export function renderClm() {
     const exempt = eligible.filter((p) => p.exempt)
       .sort((a, b) => pubLabel(a, lang).localeCompare(pubLabel(b, lang)))
       .map((p) => ({ value: p.id, label: pubLabel(p, lang), meta: t("exempt") }));
-    return [...active, ...exempt];
+    // anyone else can still be found by typing (the cell then shows the amber marker)
+    const listed = new Set(eligible.map((p) => p.id));
+    const others = pubs.filter((p) => p.active !== false && !listed.has(p.id) && (!gender || p.gender === gender))
+      .sort((a, b) => pubLabel(a, lang).localeCompare(pubLabel(b, lang)))
+      .map((p) => ({ value: p.id, label: pubLabel(p, lang), meta: t("notMarked"), extra: true }));
+    return [...active, ...exempt, ...others].map((o) => { const p = pubs.find((x) => x.id === o.value); return { ...o, alt: `${p.name || ""} ${p.nameEn || ""}` }; });
   }
 
   /* ---------- part add/remove ---------- */
@@ -492,22 +683,23 @@ export function renderClm() {
     return { min: 4, role };
   }
   function p_remove(w, secKey, idx) {
-    const next = clone(w); next.sections[secKey].splice(idx, 1); editing = null; commit(next);
+    const next = clone(w); next.sections[secKey].splice(idx, 1);
+    change(w, next, t("removed"));
   }
 
   function duplicateLast() {
     const prev = store.get("clm").filter((w) => (w.date || "") < firstOfMonthIso()).sort((a, b) => b.date.localeCompare(a.date))[0]
       || store.get("clm").slice(-1)[0];
-    if (!prev) return toast("Nothing to copy", "danger");
+    if (!prev) return toast(L("நகலெடுக்க எதுவும் இல்லை", "Nothing to copy"), "danger");
     const d = defaultDate();
-    if (store.get("clm").some((w) => w.date === d)) return toast("Week exists", "danger");
+    if (store.get("clm").some((w) => w.date === d)) return toast(L("இந்த வாரம் ஏற்கெனவே உள்ளது", "Week exists"), "danger");
     const copy = clone(prev); copy.id = uid("w"); copy.date = d;
     commit(copy); toast(t("saved"), "ok");
   }
 
   function doExport() {
     exportMenu({
-      getHtml: async () => buildClmHtml(await embedWeekImages(weeks), { congName: store.congregation?.name || "", month: S.month, lang: clang, name: pubName, pubs, ...(await clmPrefs()) }),
+      getHtml: async () => buildClmHtml(await embedWeekImages(weeks), { congName: congLabel(clang), month: S.month, lang: clang, name: pubName, pubs, ...(await clmPrefs()) }),
       filename: `clm-${monthName(S.month, "en").replace(" ", "-").toLowerCase()}`,
       landscape: true, contentWidth: clmSheetWidth, title: `${t("clm")} — ${monthName(S.month, lang)}`,
     });
@@ -546,9 +738,9 @@ export function renderClm() {
   function notesStrip() {
     const notes = clmNotesList();
     if (!notes.length) return null;
-    return el("div", { class: "clm-notes-view" },
-      el("span", { class: "clm-notes-lbl" }, L("குறிப்பு", "Notes") + ":"),
-      ...notes.map((n, i) => el("span", { class: "clm-note-item" }, `${i + 1}. ${n}`)));
+    return el("div", { class: "clm-notes-view", ...editProps(openNotes) },
+      el("b", {}, clang === "ta" ? "குறிப்பு:" : "Note:"),
+      el("ol", {}, notes.map((n) => el("li", {}, n))));
   }
 
   // Compact editor (up to 3 lines) → writes meta.sheet.clmNotes. canEdit-gated
@@ -587,7 +779,7 @@ export function renderClm() {
     const rowLine = (main, meta) => el("div", { class: "spread", style: { padding: "7px 0", borderBottom: "1px solid var(--border)" } },
       el("span", { class: "ta" }, main), el("span", { class: "hint" }, meta || ""));
     const section = (title, nodes) => el("div", { style: { marginTop: "18px" } },
-      el("div", { class: "side-group", style: { padding: "0 0 6px" } }, title), ...nodes);
+      el("h4", { class: "form-h" }, title), ...nodes);
 
     // a) Missing longest — top 10 active, non-exempt, sorted by days-since-last
     const missing = missingSince(null, memoAll).slice(0, 10).map((m) =>
@@ -642,18 +834,26 @@ export function renderClm() {
   // Chooser: every "add week" entry point (button, ghost card) offers Manual
   // (blank week, the old behaviour) or Auto-fill (parse the wol program).
   function chooseAdd(date) {
-    if (store.get("clm").some((w) => w.date === date)) return toast(L("இந்த வாரம் ஏற்கெனவே உள்ளது", "Week exists"), "danger");
-    const { close } = modal({
-      title: `${t("addWeek")} · ${fmtDate(date, lang)}`,
-      body: el("p", { class: "hint", style: { fontSize: "var(--fs-md)" } },
-        L("wol.jw.org இலிருந்து நிரலை (பகுதிகள், நேரம், வகை) தானாக நிரப்பவா, அல்லது காலி வாரமாகத் தொடங்கவா? எதுவானாலும் பிறகு திருத்தலாம்.",
-          "Auto-fill the program (parts, durations, types) from wol.jw.org, or start a blank week? Either way you can edit afterwards.")),
+    const dateInp = el("input", { class: "input", type: "date", value: date });
+    const go = (fn) => (c) => {
+      const d = dateInp.value;
+      if (!d) return toast(t("date"), "danger");
+      if (store.get("clm").some((w) => w.date === d)) return toast(L("இந்த வாரம் ஏற்கெனவே உள்ளது", "Week exists"), "danger");
+      c(); fn(d);
+      if (!inMonth(d)) { S.month = new Date(+d.slice(0, 4), +d.slice(5, 7) - 1, 1); S.refresh(); }
+    };
+    modal({
+      title: t("addWeek"),
+      body: el("div", { class: "col", style: { gap: "14px" } },
+        el("div", { class: "field" }, el("label", {}, t("date")), dateInp),
+        el("p", { class: "hint", style: { fontSize: "var(--fs-sm)" } },
+          L("தானியங்கி: பகுதிகள், நேரம், படம் ஆகியவற்றை wol.jw.org இலிருந்து எடுக்கும். கைமுறை: காலி வாரம்.",
+            "Auto-fill takes the parts, times and picture from wol.jw.org. Manual starts a blank week."))),
       actions: [
-        { label: t("manual"), onClick: (c) => { c(); commit(blankWeek(date)); toast(t("saved"), "ok"); } },
-        { label: t("autoFill"), class: "btn-primary", onClick: (c) => { c(); autoFillWeek(date); } },
+        { label: t("manual"), onClick: go((d) => { commit(blankWeek(d)); toast(t("saved"), "ok"); }) },
+        { label: t("autoFill"), class: "btn-primary", onClick: go(autoFillWeek) },
       ],
     });
-    return close;
   }
 
   // Build the app's week record from a parsed wol program. Names/assignees stay
@@ -696,7 +896,7 @@ export function renderClm() {
     autofillRunning = true; S.refresh();   // re-render → auto-fill buttons show disabled
     const tst = toast(L("wol.jw.org இலிருந்து ஏற்றுகிறது…", "Fetching from wol.jw.org…"), "", { persist: true });
     try {
-      const { weeks, hasMemorial } = await fetchMonthPrograms(S.month, "en");
+      const { weeks, hasMemorial } = await fetchMonthPrograms(new Date(date + "T00:00:00"), "en");
       const r = await planWeek(date, weeks, hasMemorial);
       if (r.status === "ok") { commit(r.week); tst.update(L("வாரம் நிரப்பப்பட்டது", "Week pre-filled"), "ok"); }
       else tst.update(r.msg, "danger");
@@ -834,11 +1034,13 @@ function conflictIds(w) {
   for (const sec of Object.values(w.sections || {})) for (const p of sec) { ids.push(p.assignee, p.assistant, p.reader); }
   return ids.filter(Boolean);
 }
+// First midweek date of the month that has no week yet (else the 1st).
 function defaultDate() {
-  const d = new Date(S.month.getFullYear(), S.month.getMonth(), 1);
-  // nudge to a Wednesday-ish default (midweek); keep simple: first of month
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-01`;
+  const saved = store.get("clm").map((w) => w.date).filter(Boolean);
+  const dates = kindMeetingDays("clm").flatMap((wd) => monthDates(wd)).sort();
+  return dates.find((d) => !saved.some((s) => s === d || sameIsoWeek(s, d))) || dates[0] || firstOfMonthIso();
 }
+const isCbsPart = (p) => !!p && (!!p.cbs || p.reader === true || typeof p.reader === "string" || p.role === "clm.cbs.conductor");
 function firstOfMonthIso() { return `${S.month.getFullYear()}-${String(S.month.getMonth() + 1).padStart(2, "0")}-01`; }
 function blankWeek(date) {
   return {

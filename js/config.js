@@ -36,9 +36,15 @@ export const AREAS = ["clm", "weekend", "av", "cleaning", "fsm", "attendant"];
 // Data documents kept per congregation (stored server-side as JSON per kind).
 export const KINDS = ["publishers", "groups", "clm", "weekend", "av", "cleaning", "fsm", "attendant", "meta"];
 
+// Student portion codes, as on the tracking sheet.
+export const PORTION_NAMES = {
+  SC: ["பேச ஆரம்பிப்பது", "Starting a conversation"], FU: ["மறுபடியும் சந்திப்பது", "Following up"], MD: ["சீஷர்களை உருவாக்குவது", "Making disciples"],
+  EB: ["நம்பிக்கைகளை விளக்குவது", "Explaining your beliefs"], T: ["பேச்சு", "Talk"],
+};
+
 // CLM sections in order, with their accent + bilingual headers + icon.
 export const CLM_SECTIONS = [
-  { key: "treasures", en: "Treasures From the Bible", ta: "பைபிளில் இருக்கும் புதையல்கள்", icon: "gem", cls: "treasures" },
+  { key: "treasures", en: "Treasures From God’s Word", ta: "பைபிளில் இருக்கும் புதையல்கள்", icon: "gem", cls: "treasures" },
   { key: "apply",     en: "Apply Yourself to the Field Ministry", ta: "ஊழியத்தை நன்றாகச் செய்யுங்கள்", icon: "sprout", cls: "apply" },
   { key: "living",    en: "Living as Christians", ta: "கிறிஸ்தவர்களாக வாழுங்கள்", icon: "flame", cls: "living" },
 ];

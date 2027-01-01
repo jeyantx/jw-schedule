@@ -31,6 +31,12 @@ export function monthDates(weekday, d = S.month) {
 
 const MONTHS_EN = ["January","February","March","April","May","June","July","August","September","October","November","December"];
 const MONTHS_TA = ["ஜனவரி","பிப்ரவரி","மார்ச்","ஏப்ரல்","மே","ஜூன்","ஜூலை","ஆகஸ்ட்","செப்டம்பர்","அக்டோபர்","நவம்பர்","டிசம்பர்"];
+const DAYS_EN = ["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"];
+const DAYS_TA = ["ஞாயிறு","திங்கள்","செவ்வாய்","புதன்","வியாழன்","வெள்ளி","சனி"];
+export const weekdayName = (iso, lang) => (lang === "ta" ? DAYS_TA : DAYS_EN)[new Date(iso + "T00:00:00").getDay()] || "";
+// "January 6" — the year is dropped where the surrounding screen already shows it.
+export const shortDate = (iso, lang) => fmtDate(iso, lang).replace(/,\s*\d{4}$/, "");
+export const todayIso = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 export const monthName = (d, lang) => `${(lang === "ta" ? MONTHS_TA : MONTHS_EN)[d.getMonth()]} ${d.getFullYear()}`;
 // A month or month-range label: single name when from/to share a month
 // ("ஜூலை 2026"), else a range — year shown once when the span stays in one

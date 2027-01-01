@@ -18,7 +18,10 @@ export function collectAssignments() {
     push(w.openingPrayer, w.date, "clm", "clm.prayer");
     push(w.closingPrayer, w.date, "clm", "clm.prayer");
     const secs = w.sections || {};
-    (secs.treasures || []).forEach((p) => push(p.assignee, w.date, "clm", "clm.treasures"));
+    // Talk, Spiritual Gems and Bible Reading are three different qualifications;
+    // older records without a role are identified by position.
+    (secs.treasures || []).forEach((p, i) => push(p.assignee, w.date, "clm",
+      p.role || ["clm.treasures", "clm.gems", "clm.student"][i] || "clm.treasures"));
     (secs.apply || []).forEach((p) => {
       push(p.assignee, w.date, "clm", "clm.student", p.assistant);
       push(p.assistant, w.date, "clm", "clm.student", p.assignee);
@@ -32,6 +35,7 @@ export function collectAssignments() {
   }
   // Weekend
   for (const w of store.get("weekend")) {
+    if (w.off || typeof w.info === "string") continue;   // no meeting held that day
     push(w.chairman, w.date, "weekend", "weekend.chairman");
     if (w.talk) push(w.talk.speaker, w.date, "weekend", "weekend.talk");
     if (w.wt) { push(w.wt.conductor, w.date, "weekend", "weekend.wt.conductor", w.wt.reader); push(w.wt.reader, w.date, "weekend", "weekend.wt.reader", w.wt.conductor); }
@@ -84,6 +88,28 @@ export function suggestFor(role, gender, { includeExempt = false, all = collectA
     .filter((p) => p.active !== false && (p.roles || []).includes(role) && (!gender || p.gender === gender) && (includeExempt || !p.exempt))
     .map((p) => ({ p, last: last[p.id] || "" }))
     .sort((a, b) => (a.last || "").localeCompare(b.last || ""));
+}
+
+// Everyone who could take `role`, in the order they should be asked: longest
+// without it first, then exempt, then people not marked for it (`extra`, hidden
+// until searched). `meta` says when they last had it, or what else they already
+// have on `date`. The current holder is always listed, whatever their roles.
+export function pickOptions(role, { date = null, current = null, gender = null, label, busyLabel = (a) => a, dateLabel = (d) => d, text = {}, all = collectAssignments() } = {}) {
+  const last = {}, busy = {};
+  for (const a of all) {
+    if (a.role === role && a.date && a.date !== date && (!last[a.pubId] || a.date > last[a.pubId])) last[a.pubId] = a.date;
+    if (date && a.date === date) (busy[a.pubId] || (busy[a.pubId] = new Set())).add(a.area);
+  }
+  const rank = (p) => (!(p.roles || []).includes(role) ? 2 : p.exempt ? 1 : 0);
+  return store.get("publishers")
+    .filter((p) => p.id === current || (p.active !== false && (!gender || p.gender === gender || (!p.gender && gender === "brother"))))
+    .map((p) => ({ p, r: rank(p) }))
+    .sort((a, b) => a.r - b.r || (a.r ? 0 : (last[a.p.id] || "").localeCompare(last[b.p.id] || "")) || label(a.p).localeCompare(label(b.p)))
+    .map(({ p, r }) => ({
+      value: p.id, label: label(p), alt: `${p.name || ""} ${p.nameEn || ""}`, extra: r === 2 && p.id !== current,
+      meta: r === 2 ? text.unmarked : busy[p.id] && p.id !== current ? [...busy[p.id]].map(busyLabel).join(", ")
+        : r === 1 ? text.exempt : last[p.id] ? dateLabel(last[p.id]) : text.never,
+    }));
 }
 
 const daysBetween = (isoA, isoB) => Math.round((new Date(isoA + "T00:00:00") - new Date(isoB + "T00:00:00")) / 86400000);

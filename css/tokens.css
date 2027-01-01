@@ -1,111 +1,55 @@
 /* ============================================================================
-   DESIGN TOKENS  —  one source of truth for colour, type, spacing, motion.
-   Light is default; dark via [data-theme="dark"] and prefers-color-scheme.
+   DESIGN TOKENS — one source of truth for colour, type, spacing, motion.
+
+   The look comes from the printed schedules: ruled rows, tinted label columns,
+   solid icon tiles, and one print colour per schedule (--k, set per screen from
+   the chosen sheet theme — see js/features/kinds.js). Everything that is not a
+   schedule stays ink-on-paper neutral.
+
+   data-theme is always set explicitly ("auto" is resolved in index.html / app.js).
    ========================================================================== */
 :root {
-  /* Font */
-  --font-sans: "Noto Sans", "Noto Sans Tamil", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  --font-tamil: "Noto Sans Tamil", "Noto Sans", system-ui, sans-serif;
+  --font-sans: "Anek Tamil", "Noto Sans Tamil", "Noto Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-tamil: var(--font-sans);
+  /* the midweek sheet matches its printed version, so it keeps the print face */
+  --font-sheet: "Noto Sans Tamil", "Noto Sans", system-ui, sans-serif;
 
-  /* Type scale (rem based) — compact Todoist-ish density: 14px base */
-  --fs-xs: 0.72rem;
-  --fs-sm: 0.8125rem;   /* 13px */
-  --fs-md: 0.875rem;    /* 14px — body */
-  --fs-lg: 1rem;
-  --fs-xl: 1.15rem;
-  --fs-2xl: 1.35rem;
+  --fs-xs: 0.78rem;  --fs-sm: 0.875rem; --fs-md: 0.9375rem;
+  --fs-lg: 1.0625rem; --fs-xl: 1.25rem; --fs-2xl: 1.6rem;
 
-  /* Spacing */
   --sp-1: 4px;  --sp-2: 8px;  --sp-3: 12px; --sp-4: 16px;
   --sp-5: 20px; --sp-6: 24px; --sp-8: 32px; --sp-10: 40px; --sp-12: 48px;
 
-  /* Radius — rectangular, slightly curved */
-  --r-sm: 4px; --r-md: 6px; --r-lg: 8px; --r-xl: 10px; --r-full: 999px;
+  --r-sm: 3px; --r-md: 5px; --r-lg: 6px; --r-xl: 8px; --r-full: 999px;
 
-  /* Motion */
-  --ease: cubic-bezier(0.4, 0, 0.2, 1);
-  --dur: 0.18s;
+  --ease: cubic-bezier(0.3, 0, 0.1, 1);
+  --dur: 0.15s;
 
-  /* Brand accent */
-  --accent: #4f46e5;
-  --accent-hover: #4338ca;
-  --accent-soft: #eef2ff;
-  --accent-contrast: #ffffff;
+  --accent: #1d5b86; --accent-hover: #15496d; --accent-soft: #e2edf4; --accent-contrast: #ffffff;
+  --k: var(--accent);
 
-  /* Section accents (CLM sheet) */
-  --sec-treasures: #127c71;
-  --sec-apply: #c98a00;
-  --sec-living: #b23b34;
+  --sec-treasures: #3c7f8b; --sec-apply: #c98a00; --sec-living: #b23b34;
+  --ok: #17753f; --warn: #a85b00; --danger: #b3261e; --danger-soft: #fbeceb;
 
-  /* Semantic */
-  --ok: #16a34a; --warn: #d97706; --danger: #dc2626; --danger-soft: #fef2f2;
-
-  /* Neutral surfaces (light) */
-  --bg: #f6f7f9;
-  --surface: #ffffff;
-  --surface-2: #f9fafb;
-  --surface-3: #f3f4f6;
-  --border: #e5e7eb;
-  --border-strong: #d1d5db;
-  --text: #111827;
-  --text-2: #4b5563;
-  --text-3: #9ca3af;
-  --shadow-sm: 0 1px 2px rgba(16, 24, 40, 0.06), 0 1px 3px rgba(16, 24, 40, 0.05);
-  --shadow-md: 0 4px 12px rgba(16, 24, 40, 0.08), 0 2px 4px rgba(16, 24, 40, 0.04);
-  --shadow-lg: 0 12px 32px rgba(16, 24, 40, 0.14);
-  --overlay: rgba(17, 24, 39, 0.44);
-}
-
-/* Tamil script renders visually larger than Latin at the same px — shrink the
-   whole scale ~1px when the app language is Tamil (html[lang="ta"], set on
-   boot + language switch). Applied at the token level so it can't compound. */
-html[lang="ta"] {
-  --fs-xs: 0.66rem;
-  --fs-sm: 0.75rem;     /* 12px */
-  --fs-md: 0.8125rem;   /* 13px — body */
-  --fs-lg: 0.9375rem;
-  --fs-xl: 1.09rem;
-  --fs-2xl: 1.29rem;
+  --bg: #f1f4f5; --surface: #ffffff; --surface-2: #f7f9fa; --surface-3: #e8edef;
+  --border: #d9e0e3; --border-strong: #b4c0c6;
+  --text: #14212a; --text-2: #43525d; --text-3: #5d6c77;
+  --shadow-sm: none;
+  --shadow-md: 0 1px 2px rgba(20, 33, 42, 0.08), 0 8px 24px rgba(20, 33, 42, 0.14);
+  --shadow-lg: 0 2px 6px rgba(20, 33, 42, 0.1), 0 20px 50px rgba(20, 33, 42, 0.24);
+  --overlay: rgba(16, 27, 35, 0.5);
+  color-scheme: light;
 }
 
 :root[data-theme="dark"] {
-  --accent: #818cf8;
-  --accent-hover: #a5b4fc;
-  --accent-soft: #1e1b3a;
-  --accent-contrast: #0b1020;
-
-  --sec-treasures: #15a08f;
-  --sec-apply: #e0a516;
-  --sec-living: #d1544c;
-
-  --ok: #4ade80; --warn: #fbbf24; --danger: #f87171; --danger-soft: #2a1414;
-
-  --bg: #0b0f17;
-  --surface: #131926;
-  --surface-2: #171e2d;
-  --surface-3: #1e2636;
-  --border: #263043;
-  --border-strong: #35415a;
-  --text: #eef2f8;
-  --text-2: #aab4c5;
-  --text-3: #6b7688;
-  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
-  --shadow-md: 0 6px 18px rgba(0, 0, 0, 0.45);
-  --shadow-lg: 0 16px 40px rgba(0, 0, 0, 0.6);
-  --overlay: rgba(0, 0, 0, 0.6);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-    --accent: #818cf8; --accent-hover: #a5b4fc; --accent-soft: #1e1b3a; --accent-contrast: #0b1020;
-    --sec-treasures: #15a08f; --sec-apply: #e0a516; --sec-living: #d1544c;
-    --ok: #4ade80; --warn: #fbbf24; --danger: #f87171; --danger-soft: #2a1414;
-    --bg: #0b0f17; --surface: #131926; --surface-2: #171e2d; --surface-3: #1e2636;
-    --border: #263043; --border-strong: #35415a;
-    --text: #eef2f8; --text-2: #aab4c5; --text-3: #6b7688;
-    --shadow-sm: 0 1px 2px rgba(0,0,0,.4);
-    --shadow-md: 0 6px 18px rgba(0,0,0,.45);
-    --shadow-lg: 0 16px 40px rgba(0,0,0,.6);
-    --overlay: rgba(0,0,0,.6);
-  }
+  --accent: #82bbdd; --accent-hover: #a3cfe9; --accent-soft: #1b3341; --accent-contrast: #0a1922;
+  --sec-treasures: #6fb9c6; --sec-apply: #e0a516; --sec-living: #ee7c63;
+  --ok: #63c48b; --warn: #e5a54b; --danger: #f08a80; --danger-soft: #351c1a;
+  --bg: #0d1317; --surface: #141c21; --surface-2: #192329; --surface-3: #222e35;
+  --border: #2a373f; --border-strong: #455761;
+  --text: #e7eef1; --text-2: #b1bec6; --text-3: #8d9da7;
+  --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.5);
+  --shadow-lg: 0 20px 50px rgba(0, 0, 0, 0.65);
+  --overlay: rgba(0, 0, 0, 0.62);
+  color-scheme: dark;
 }

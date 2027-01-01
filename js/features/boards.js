@@ -31,9 +31,29 @@ export function contentLangFor(kind) {
   return o === "ta" || o === "en" ? o : getContentLang();
 }
 
+// Congregation display name per language. The backend holds ONE canonical name
+// (whatever it was created with, typically English); meta.congNames = { ta, en }
+// adds per-language variants so both the chrome and the printed sheets can name
+// the congregation in the reader's language. Falls back across languages and
+// then to the backend name, so a half-filled setting never renders blank.
+export function congLabel(lang = getContentLang()) {
+  const names = (store.get("meta") || {}).congNames || {};
+  const preferred = lang === "ta" ? names.ta || names.en : names.en || names.ta;
+  return preferred || (store.congregation || {}).name || "";
+}
+
+// The weekday the congregation actually meets midweek, read off its saved weeks
+// (needs 3+). Used only until the day is set explicitly in Settings.
+function usualMidweekDay() {
+  const n = {};
+  for (const w of store.get("clm") || []) if (w.date) { const d = new Date(w.date + "T00:00:00").getDay(); n[d] = (n[d] || 0) + 1; }
+  const top = Object.entries(n).sort((a, b) => b[1] - a[1])[0];
+  return top && top[1] >= 3 ? Number(top[0]) : 4;
+}
+
 export const sheetPrefs = () => ({
   theme: "light-1", cleaningFormat: "parts", attendantFormat: "2",
-  midweekDay: 4, weekendDay: 0, fsmDay: 6, // meeting weekdays (0=Sun..6=Sat; default Thu)
+  midweekDay: usualMidweekDay(), weekendDay: 0, fsmDay: 6, // meeting weekdays (0=Sun..6=Sat; default Thu)
   weekendExportMonths: 3, // public-talk board span: 1 | 2 | 3 months
   ...((store.get("meta") || {}).sheet || {}),
 });
@@ -206,7 +226,7 @@ export function weekendBoardHtml(records, { congName, month, notes, landscape = 
       { key: "cond", icon: "book", label: Lc("காவற்கோபுரம்", "Watchtower"), width: personW },
       { key: "reader", icon: "reader", label: Lc("வாசிப்பு", "Reader"), width: personW },
     ],
-    rows: recs.map((w) => ({ date: dateObj(w.date, clang), cells: {
+    rows: recs.filter((w) => !isOff(w)).map((w) => isInfo(w) ? { date: dateObj(w.date, clang), span: w.info } : ({ date: dateObj(w.date, clang), cells: {
       chair: displayName(w.chairman, undefined, clang),
       talk: { no: w.talk?.number ?? null, text: w.talk?.theme || "" },
       speaker: { text: displayName(w.talk?.speaker, undefined, clang), hint: w.talk?.speakerCong || "" },
@@ -224,7 +244,9 @@ export function weeklyCardHtml(kind, rec) {
   const meta = kindMeta(kind, clang);
   const dateField = kind === "cleaning" ? "weekOf" : "date";
   let fields;
-  if (kind === "weekend") {
+  if (kind === "weekend" && isInfo(rec)) {
+    fields = [{ value: rec.info, wide: true }];
+  } else if (kind === "weekend") {
     fields = [
       { icon: "chair", label: Lc("சேர்மன்", "Chairman"), value: displayName(rec.chairman, undefined, clang) },
       { icon: "talk", label: Lc("பொது பேச்சு", "Public Talk"), value: `${rec.talk?.number ? rec.talk.number + ". " : ""}${rec.talk?.theme || ""}` },
@@ -244,5 +266,51 @@ export function weeklyCardHtml(kind, rec) {
     date: fullDate(rec[dateField], clang),
     fields: fields.filter((f) => f.value),
     guideline: undefined,
+  });
+}
+
+// ---- weekend rows that are not an ordinary meeting ---------------------------
+// { id, date, info: "Regional convention…" } → a week that only carries a text
+// { id, date, off: true }                    → that date's meeting was deleted
+// Names filled in before a week became an info week stay on the record, unused.
+export const isInfo = (w) => !!w && typeof w.info === "string";
+export const isOff = (w) => !!w && w.off === true;
+export const weekendRows = (list = store.get("weekend")) => (list || []).filter((w) => !isOff(w));
+
+// ---- progress ---------------------------------------------------------------
+// How much of one saved record is filled in, counting only what must be decided
+// for that schedule (an optional field such as Zoom never counts as missing).
+// "Local Needs" is often printed as the topic alone, so it is complete without a name.
+export const isTopicOnly = (part) => !!part && !part.assignee && /local needs|சபை(யின்)?த?்? ?தேவை/i.test(part.title || "");
+
+export function recordProgress(kind, rec, prefs = sheetPrefs()) {
+  let slots;
+  if (kind === "clm") {
+    slots = [rec.chairman, rec.openingPrayer, rec.closingPrayer];
+    const s = rec.sections || {};
+    for (const p of [...(s.treasures || []), ...(s.apply || [])]) slots.push(p.assignee);
+    for (const p of s.living || []) {
+      slots.push(p.assignee || isTopicOnly(p));
+      if (p.cbs || p.reader === true || typeof p.reader === "string") slots.push(typeof p.reader === "string" ? p.reader : null);
+    }
+  } else if (kind === "weekend" && isInfo(rec)) {
+    slots = [rec.info || true];
+  } else if (kind === "weekend") {
+    slots = [rec.talk?.theme, rec.talk?.speaker, rec.chairman, rec.wt?.conductor, rec.wt?.reader];
+  } else {
+    slots = kindFields(kind, prefs).filter((f) => f.type !== "check").map((f) => rec[f.key]);
+  }
+  return { filled: slots.filter(Boolean).length, total: slots.length };
+}
+// Every meeting date a schedule expects in a month, each with its record (or
+// null) and a state: done | part | empty. Extra saved dates are included.
+export function monthStatus(kind, dates, records) {
+  const field = kind === "cleaning" ? "weekOf" : "date";
+  const all = [...new Set([...dates, ...records.map((r) => r[field]).filter(Boolean)])].sort();
+  return all.map((date) => {
+    const rec = records.find((r) => r[field] === date) || null;
+    if (!rec) return { date, rec, state: "empty", filled: 0, total: 0 };
+    const p = recordProgress(kind, rec);
+    return { date, rec, ...p, state: p.filled >= p.total ? "done" : "part" };
   });
 }

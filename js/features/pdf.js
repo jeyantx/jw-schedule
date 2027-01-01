@@ -109,11 +109,11 @@ async function shareBlob(blob, filename, mime, title) {
 
 /* ---- plain download paths ---------------------------------------------- */
 export async function exportPdf(html, filename = "schedule", { landscape = true, marginMm = 6 } = {}) {
-  const b = busy(t("saving"));
+  const b = busy(t("preparing"));
   try {
     const blob = await api.pdf(html, { landscape, marginMm, filename });
     downloadBlob(blob, `${filename}.pdf`);
-    b.update(t("saved"), "ok");
+    b.update(t("downloaded"), "ok");
   } catch (e) {
     b.dismiss();
     pdfPrintFallback(html, e);
@@ -121,12 +121,12 @@ export async function exportPdf(html, filename = "schedule", { landscape = true,
 }
 
 export async function exportImage(html, filename = "schedule", { width = 1120, contentWidth } = {}) {
-  const b = busy(t("saving"));
+  const b = busy(t("preparing"));
   try {
     const plan = imagePlan(html, contentWidth);
     const blob = await api.image(plan.html, { width: plan.width ?? width, fullPage: true, filename });
     downloadBlob(blob, `${filename}.png`);
-    b.update(t("saved"), "ok");
+    b.update(t("downloaded"), "ok");
   } catch (e) {
     b.update(e.message || "Export failed", "danger");
   }
@@ -146,7 +146,7 @@ export function exportMenu({ getHtml, filename = "schedule", landscape = true, m
   const width = landscape ? 1120 : 800;
 
   const perform = async (kind) => {
-    const b = busy(t("saving"));
+    const b = busy(t("preparing"));
     let html;
     try { html = await getHtml(); }
     catch (e) { b.update(e.message || "Export failed", "danger"); return; }
@@ -155,14 +155,14 @@ export function exportMenu({ getHtml, filename = "schedule", landscape = true, m
     try {
       if (kind === "pdf-dl") {
         const blob = await api.pdf(html, { landscape, marginMm, filename });
-        downloadBlob(blob, `${filename}.pdf`); b.update(t("saved"), "ok");
+        downloadBlob(blob, `${filename}.pdf`); b.update(t("downloaded"), "ok");
       } else if (kind === "pdf-share") {
         const blob = await api.pdf(html, { landscape, marginMm, filename });
         b.dismiss(); await shareBlob(blob, `${filename}.pdf`, "application/pdf", title || filename);
       } else if (kind === "img-dl") {
         const plan = imagePlan(html, cw);
         const blob = await api.image(plan.html, { width: plan.width ?? width, fullPage: true, filename });
-        downloadBlob(blob, `${filename}.png`); b.update(t("saved"), "ok");
+        downloadBlob(blob, `${filename}.png`); b.update(t("downloaded"), "ok");
       } else if (kind === "img-share") {
         const plan = imagePlan(html, cw);
         const blob = await api.image(plan.html, { width: plan.width ?? width, fullPage: true, filename });

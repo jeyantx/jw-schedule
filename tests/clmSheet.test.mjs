@@ -39,9 +39,9 @@ test("adapter: cbs part → conductor + reader, not a living portion", () => {
   assert.equal((html.match(/height:49\.56px/g) || []).length, 1);
 });
 
-test("adapter: title wording matches the reference sheet (கூட்டத்துக்கான)", () => {
+test("adapter: title wording matches the reference sheet (கூட்டத்திற்கான)", () => {
   const html = buildClmHtml([appWeek], opts);
-  assert.ok(html.includes("ஊரப்பாக்கம் சபையின் - நம் கிறிஸ்தவ வாழ்க்கையும் ஊழியமும் கூட்டத்துக்கான அட்டவணை"));
+  assert.ok(html.includes("ஊரப்பாக்கம் சபையின் - நம் கிறிஸ்தவ வாழ்க்கையும் ஊழியமும் கூட்டத்திற்கான அட்டவணை"));
   assert.ok(html.includes("ஏப்ரல் 2026"));
 });
 
@@ -63,4 +63,16 @@ test("weeks sorted by date regardless of input order", () => {
   const w2 = { ...appWeek, id: "w2", date: "2026-04-01" };
   const html = buildClmHtml([appWeek, w2], opts);
   assert.ok(html.indexOf("ஏப்ரல் 1, 2026") < html.indexOf("ஏப்ரல் 8, 2026"));
+});
+
+test("adapter: minutes and section names follow the sheet language", () => {
+  const ta = buildClmHtml([appWeek], opts), en = buildClmHtml([appWeek], { ...opts, lang: "en" });
+  assert.ok(ta.includes("10 நிமி") && !ta.includes("10 min"));
+  assert.ok(en.includes("10 min") && en.includes("Living as Christians") && !en.includes("கிறிஸ்தவர்களாக வாழுங்கள்"));
+});
+test("adapter: a week without a Bible Study prints no phantom empty part", () => {
+  const w = { ...appWeek, sections: { ...appWeek.sections, living: [{ min: 15, assignee: "p1" }, { min: 30, title: "ஊழியப் பேச்சு" }] } };
+  const html = buildClmHtml([w], opts);
+  assert.ok(html.includes("ஊழியப் பேச்சு"));
+  assert.ok(!/class="num[^"]*"[^>]*>9</.test(html));
 });
