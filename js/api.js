@@ -1,7 +1,8 @@
 // ============================================================================
-// API — thin fetch wrapper around the Catalyst AppSail. Sends the signed-in
-// user's email as X-User-Email (the backend's caller identity). Throws
-// ApiError with a status so callers can distinguish 401/403/offline.
+// API — thin fetch wrapper around the Catalyst AppSail. Sends the sign-in pass
+// the server gave out after checking Google's token (X-Session); the server reads
+// who you are from that and nothing else. Throws ApiError with a status so
+// callers can distinguish 401/403/offline.
 // ============================================================================
 import { CONFIG } from "./config.js";
 
@@ -9,8 +10,10 @@ export class ApiError extends Error {
   constructor(message, status) { super(message); this.name = "ApiError"; this.status = status; }
 }
 
-let currentEmail = null;
-export const setApiEmail = (email) => { currentEmail = email; };
+let session = null, onSignedOut = null;
+export const setApiSession = (pass) => { session = pass; };
+// Called when the server no longer accepts the pass (expired, or never had one).
+export const onSessionEnded = (fn) => { onSignedOut = fn; };
 
 async function request(method, path, body, { raw = false, timeout = 45000 } = {}) {
   const ctrl = new AbortController();
@@ -20,7 +23,7 @@ async function request(method, path, body, { raw = false, timeout = 45000 } = {}
     res = await fetch(CONFIG.api + path, {
       method,
       headers: {
-        ...(currentEmail ? { "X-User-Email": currentEmail } : {}),
+        ...(session ? { "X-Session": session } : {}),
         ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
       },
       body: body !== undefined ? (typeof body === "string" ? body : JSON.stringify(body)) : undefined,
@@ -31,6 +34,7 @@ async function request(method, path, body, { raw = false, timeout = 45000 } = {}
     throw new ApiError(e.name === "AbortError" ? "Request timed out" : "Network unavailable", 0);
   }
   clearTimeout(timer);
+  if (res.status === 401 && path !== "/auth/google" && onSignedOut) onSignedOut();
 
   if (raw) {
     if (!res.ok) throw new ApiError(await safeText(res), res.status);
@@ -49,6 +53,8 @@ const safeJson = (t) => { try { return JSON.parse(t); } catch { return t; } };
 const safeText = async (r) => { try { return await r.text(); } catch { return `HTTP ${r.status}`; } };
 
 export const api = {
+  // Google's credential → { session, email, name }
+  signIn: (credential) => request("POST", "/auth/google", { credential }),
   me: () => request("GET", "/me"),
   createCongregation: (name) => request("POST", "/congregations", { name }),
   getCongregation: (id) => request("GET", `/congregations/${id}`),

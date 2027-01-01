@@ -3,7 +3,7 @@
 // document in localStorage, and works offline (reads from cache, queues writes
 // and retries). Views subscribe and re-render on change.
 // ============================================================================
-import { api, ApiError, setApiEmail } from "./api.js";
+import { api, ApiError, setApiSession } from "./api.js";
 import { KINDS } from "./config.js";
 import { mergeDoc } from "./features/mergeDoc.js";
 
@@ -13,6 +13,7 @@ const defaultFor = (kind) => (DEFAULTS[kind] || DEFAULTS._arr)();
 class Store {
   constructor() {
     this.email = localStorage.getItem("jw_email") || null;
+    this.session = localStorage.getItem("jw_session") || null;
     this.memberships = [];      // [{congregation, permissions}]
     this.congId = null;
     this.congregation = null;
@@ -24,7 +25,7 @@ class Store {
     this._syncSubs = new Set();
     this._pending = new Map();   // kind -> latest doc awaiting save
     this._timers = new Map();
-    if (this.email) setApiEmail(this.email);
+    setApiSession(this.session);
     this._inflight = new Set();  // kinds with a PUT on the wire
     this._retry = null;
     window.addEventListener("online", () => this._flushAll());
@@ -33,12 +34,22 @@ class Store {
   }
 
   /* ---- session -------------------------------------------------------- */
-  setEmail(email) {
-    this.email = email.trim().toLowerCase();
+  get signedIn() { return !!(this.email && this.session); }
+  async signInWithGoogle(credential) {
+    const r = await api.signIn(credential);
+    this.email = r.email.trim().toLowerCase(); this.session = r.session;
     localStorage.setItem("jw_email", this.email);
-    setApiEmail(this.email);
+    localStorage.setItem("jw_session", this.session);
+    setApiSession(this.session);
+  }
+  // The pass ran out. Who it was, the congregation and any unsaved edits stay on
+  // the device, so signing in again carries on where things were left.
+  endSession() {
+    localStorage.removeItem("jw_session");
+    this.session = null; setApiSession(null);
   }
   signOut() {
+    this.endSession();
     localStorage.removeItem("jw_email");
     localStorage.removeItem("jw_cong");
     this.email = null; this.congId = null; this.docs = {}; this.memberships = [];

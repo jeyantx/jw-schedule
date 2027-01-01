@@ -68,7 +68,7 @@ export function renderAccess() {
     let busy = false;
     modal({
       title: existing ? existing.nameEn || existing.email : t("grant"),
-      body: el("div", { class: "form" }, field(t("email"), emailI, existing ? null : L("இந்த மின்னஞ்சலால் உள்நுழைவார்கள்", "They sign in with this address")),
+      body: el("div", { class: "form" }, field(t("email"), emailI, existing ? null : L("அவர்களுடைய Google கணக்கின் மின்னஞ்சல்", "The email of their Google account")),
         field(t("nameEn"), nameI, L("பிரஸ்தாபிகள் பட்டியலில் உள்ள ஆங்கிலப் பெயர் போலவே இருந்தால், அவர்களின் நியமனங்கள் முகப்பில் தெரியும்", "If it matches their English name in Publishers, they see their own assignments on the dashboard")),
         owner ? null : field(t("permissions"), grid)),
       actions: [{ label: t("cancel") }, { label: t("save"), class: "btn-primary", onClick: async (close) => {

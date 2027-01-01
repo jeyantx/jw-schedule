@@ -1,54 +1,40 @@
 // ============================================================================
-// AUTH VIEWS — email sign-in (Google-ready), and the "create/pick congregation"
+// AUTH VIEWS — Google sign-in, and the "create/pick congregation"
 // gate shown when a signed-in user belongs to none.
 // ============================================================================
 import { store } from "../store.js";
 import { api } from "../api.js";
-import { en } from "../i18n.js";
+import { en, getLang, t } from "../i18n.js";
 import { el, icon, toast, modal } from "../ui.js";
 import { CONFIG } from "../config.js";
 
-export function renderLogin(onAuthed) {
-  const hasGoogle = !!CONFIG.googleClientId;
-
-  // Google Sign-In renders its own button here.
-  const googleSlot = el("div", { style: { display: "grid", placeItems: "center", minHeight: "44px" } });
-
-  // Email fallback (hidden by default when Google is available).
-  const emailInput = el("input", { class: "input", type: "email", placeholder: "you@example.com", autocomplete: "email" });
-  const submitEmail = () => {
-    const v = emailInput.value.trim();
-    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v)) { toast("Enter a valid email", "danger"); emailInput.focus(); return; }
-    store.setEmail(v);
-    onAuthed();
-  };
-  emailInput.addEventListener("keydown", (e) => { if (e.key === "Enter") submitEmail(); });
-  const emailBlock = el("div", { style: { display: hasGoogle ? "none" : "block" } },
-    el("div", { class: "field" }, el("label", {}, en("email")), emailInput),
-    el("div", { style: { height: "12px" } }),
-    el("button", { class: "btn btn-primary", style: { width: "100%" }, onClick: submitEmail }, en("continue")));
-
-  const emailToggle = hasGoogle
-    ? el("button", { class: "btn btn-ghost btn-sm", style: { marginTop: "8px", color: "var(--text-3)" },
-        onClick: () => { emailBlock.style.display = "block"; emailToggle.style.display = "none"; setTimeout(() => emailInput.focus(), 30); } },
-        "or continue with email")
-    : null;
-
+// One button, nothing to type: Google says who you are, the server checks it.
+// `again` = signed in before on this device (pass expired, or from the days when
+// an email was enough) → say so and suggest the same account.
+export function renderLogin(onAuthed, { again = false } = {}) {
+  const ta = getLang() === "ta", L = (x, y) => (ta ? x : y);
+  const slot = el("div", { class: "g-slot" }, el("span", { class: "spinner" }));
+  const note = el("p", { class: "hint g-note", role: "status" });
   const card = el("div", { class: "auth-card" },
     el("img", { class: "auth-logo", src: "assets/icon.png", alt: "" }),
-    el("h1", {}, en("app")),
-    el("p", { class: "hint" }, en("tagline")),
-    el("div", { style: { height: "22px" } }),
-    hasGoogle ? googleSlot : null,
-    emailToggle,
-    emailBlock,
-    el("p", { class: "hint", style: { marginTop: "16px", textAlign: "center" } },
-      hasGoogle ? "Use the Google account your congregation added for you." : "Use the address your congregation added for you."),
-  );
+    el("h1", {}, again ? L("மீண்டும் உள்நுழையவும்", "Please sign in again") : L("அட்டவணை", "Schedule")),
+    el("p", { class: "hint" }, again ? L("உங்கள் அட்டவணைகளும் சேமிக்காத மாற்றங்களும் பத்திரமாக உள்ளன.", "Your schedules and any unsaved changes are safe.") : L("சபை கூட்டங்களின் அட்டவணை", "Congregation scheduling")),
+    slot, note,
+    el("p", { class: "hint" }, L("உங்கள் சபை சேர்த்திருக்கும் Google கணக்கைத் தேர்ந்தெடுங்கள்.", "Choose the Google account your congregation added.")));
 
-  if (hasGoogle) setTimeout(() => setupGoogle(googleSlot, onAuthed), 0);
-  else setTimeout(() => emailInput.focus(), 50);
-
+  const say = (text, bad) => { note.textContent = text; note.classList.toggle("bad", !!bad); };
+  const signIn = async (credential) => {
+    say(L("உள்நுழைகிறது…", "Signing in…"));
+    try { await store.signInWithGoogle(credential); onAuthed(); }
+    catch (e) {
+      say(e.status === 401 ? L("Google உள்நுழைவு ஏற்கப்படவில்லை. மீண்டும் முயலவும்.", "Google sign-in was not accepted. Please try again.")
+        : L("சேவையகத்தை அடைய முடியவில்லை. சிறிது நேரம் கழித்து முயலவும்.", "Could not reach the server. Please try again in a moment."), true);
+    }
+  };
+  setTimeout(() => setupGoogle(slot, signIn).catch(() => {
+    slot.replaceChildren(el("button", { class: "btn", type: "button", onClick: () => location.reload() }, t("retry")));
+    say(L("Google உள்நுழைவை ஏற்ற முடியவில்லை. இணைய இணைப்பைச் சரிபார்க்கவும்.", "Google sign-in could not load. Check your connection."), true);
+  }), 0);
   return el("div", { class: "auth-wrap" }, card);
 }
 
@@ -60,46 +46,19 @@ function loadGis() {
     s.src = "https://accounts.google.com/gsi/client";
     s.async = true; s.defer = true;
     s.onload = () => resolve();
-    s.onerror = () => reject(new Error("Failed to load Google Sign-In"));
+    s.onerror = () => { s.remove(); reject(new Error("Failed to load Google Sign-In")); };
     document.head.appendChild(s);
   });
 }
-function decodeJwt(token) {
-  const part = token.split(".")[1];
-  const json = decodeURIComponent(
-    atob(part.replace(/-/g, "+").replace(/_/g, "/"))
-      .split("").map((c) => "%" + ("00" + c.charCodeAt(0).toString(16)).slice(-2)).join(""));
-  return JSON.parse(json);
-}
-async function setupGoogle(slot, onAuthed) {
-  try {
-    await loadGis();
-  } catch (e) {
-    slot.append(el("p", { class: "hint", style: { color: "var(--danger)" } }, "Google Sign-In could not load. Check your connection."));
-    return;
-  }
-  try {
-    window.google.accounts.id.initialize({
-      client_id: CONFIG.googleClientId,
-      callback: (resp) => {
-        try {
-          const info = decodeJwt(resp.credential);
-          if (!info.email) { toast("No email in Google account", "danger"); return; }
-          store.setEmail(info.email);
-          if (info.name) localStorage.setItem("jw_name", info.name);
-          onAuthed();
-        } catch { toast("Sign-in failed", "danger"); }
-      },
-    });
-    const dark = document.documentElement.dataset.theme === "dark"
-      || (!document.documentElement.dataset.theme && matchMedia("(prefers-color-scheme: dark)").matches);
-    window.google.accounts.id.renderButton(slot, {
-      theme: dark ? "filled_blue" : "outline", size: "large", shape: "pill",
-      text: "continue_with", width: 320, logo_alignment: "center",
-    });
-  } catch (e) {
-    slot.append(el("p", { class: "hint", style: { color: "var(--danger)" } }, "Google Sign-In misconfigured (check client ID / authorized origin)."));
-  }
+async function setupGoogle(slot, signIn) {
+  await loadGis();
+  const g = window.google.accounts.id;
+  g.initialize({ client_id: CONFIG.googleClientId, callback: (r) => signIn(r.credential), auto_select: true,
+    ...(store.email ? { login_hint: store.email } : {}) });
+  slot.replaceChildren();
+  g.renderButton(slot, { theme: document.documentElement.dataset.theme === "dark" ? "filled_blue" : "outline", size: "large", shape: "rectangular",
+    text: "continue_with", width: Math.min(320, slot.clientWidth || 320), logo_alignment: "center", locale: getLang() === "ta" ? "ta" : "en" });
+  g.prompt();   // people already signed in to Google get a one-tap prompt
 }
 
 export function renderCongPicker(afterAuth) {
@@ -107,6 +66,7 @@ export function renderCongPicker(afterAuth) {
     el("img", { class: "auth-logo", src: "assets/icon.png", alt: "" }),
     el("h1", {}, en("noCong")),
     el("p", { class: "hint" }, en("noCongHint")),
+    store.email ? el("p", { class: "who-am-i" }, store.email) : null,
     el("div", { style: { height: "18px" } }),
     el("button", { class: "btn btn-primary", style: { width: "100%" }, onClick: () => createCongregationModal(afterAuth) }, icon("plus", 16), en("createCong")),
     el("button", { class: "btn", style: { width: "100%", marginTop: "8px" }, onClick: () => { store.signOut(); location.reload(); } }, en("signOut")),

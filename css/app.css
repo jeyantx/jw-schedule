@@ -406,3 +406,8 @@ table.ruled tr.info td.icol { background: color-mix(in srgb, var(--k) 7%, var(--
 table.ruled tr.info .ecell { align-items: center; padding: 10px 14px; text-align: center; white-space: pre-line; font-weight: 700; color: color-mix(in srgb, var(--k) 78%, var(--text)); }
 .week dd.info { grid-column: 1 / -1; white-space: pre-line; font-weight: 700; } .week dt:empty { display: none; }
 @media (max-width: 700px) { table.ruled tr.info td.icol { display: block; padding: 4px 6px; } }
+
+/* ---- Google sign-in ---- */
+.g-slot { display: grid; place-items: center; min-height: 44px; margin: 24px 0 6px; }
+.g-note { min-height: 1.5em; text-align: center; } .g-note.bad { color: var(--danger); }
+.who-am-i { margin-top: 12px; font-weight: 700; overflow-wrap: anywhere; }

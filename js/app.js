@@ -2,6 +2,7 @@
 // APP SHELL — boot, auth gate, congregation gate, sidebar/topbar, routing.
 // ============================================================================
 import { store } from "./store.js";
+import { onSessionEnded } from "./api.js";
 import { S, shiftMonth, monthName } from "./state.js";
 import { t, getLang, getStoredLang, setLang } from "./i18n.js";
 import { el, mount, icon, menu, seg } from "./ui.js";
@@ -94,10 +95,26 @@ document.documentElement.lang = getLang();
 
 async function boot() {
   registerServiceWorker();
-  if (!store.email) return mount(root, renderLogin(onAuthed));
+  onSessionEnded(askToSignIn);
+  if (!store.signedIn) return askToSignIn();
   await afterAuth();
 }
-function onAuthed() { afterAuth(); }
+// Also reached mid-use, when the server stops accepting the pass: nothing typed
+// into the schedules is lost (see store.endSession).
+let asking = false;
+function askToSignIn() {
+  if (asking) return; asking = true;
+  const again = !!store.email;
+  store.endSession();
+  document.getElementById("overlays")?.replaceChildren();
+  document.querySelectorAll(".menu-pop, .combo-menu, .part-pop").forEach((n) => n.remove());
+  mount(root, renderLogin(onAuthed, { again }));
+}
+function onAuthed() {
+  asking = false;
+  if (els.shell) return location.reload();   // the app was already open: start it afresh
+  afterAuth();
+}
 
 // Network-first service worker (sw.js) for offline code-asset support + daily
 // cache invalidation. Registered with a RELATIVE path so the GitHub Pages
@@ -113,7 +130,7 @@ async function afterAuth() {
   try {
     await store.loadMemberships();
   } catch (e) {
-    if (e.status === 401) { store.signOut(); return mount(root, renderLogin(onAuthed)); }
+    if (e.status === 401) return askToSignIn();
     console.error(e); failed = true;
   }
   // "No congregations" only when the server really said so — during an outage the
@@ -124,6 +141,7 @@ async function afterAuth() {
   const pick = store.memberships.find((m) => String(m.congregation.id) === last) || store.memberships[0];
   setBootStatus(bootMsg("schedules"));
   await store.selectCongregation(pick.congregation.id);
+  if (!store.signedIn) return;   // the pass was refused on the way: the sign-in screen is up
   renderShell();
 }
 
@@ -348,6 +366,7 @@ function openUserMenu(anchor) {
 }
 async function signOut() {
   store.signOut(); location.hash = "";
+  try { window.google?.accounts?.id?.disableAutoSelect(); } catch (e) { /* not loaded */ }
   // Drop every cached code asset so login lands on the freshest UI.
   try { if ("caches" in window) { const ks = await caches.keys(); await Promise.all(ks.map((k) => caches.delete(k))); } } catch (e) { /* ignore */ }
   location.reload();
