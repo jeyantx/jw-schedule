@@ -5,6 +5,7 @@
 // ============================================================================
 import { store } from "../store.js";
 import { todayIso } from "../state.js";
+import { isDiscussion } from "./ndPortions.js";
 import { avParts, avSlot, AV_MAX } from "./boards.js";
 
 // Flatten every assignment across all areas into { pubId, date, area, role, partnerId }.
@@ -25,6 +26,7 @@ export function collectAssignments() {
     (secs.treasures || []).forEach((p, i) => push(p.assignee, w.date, "clm",
       p.role || ["clm.treasures", "clm.gems", "clm.student"][i] || "clm.treasures"));
     (secs.apply || []).forEach((p) => {
+      if (isDiscussion(p)) return push(p.assignee, w.date, "clm", "clm.discussion");
       push(p.assignee, w.date, "clm", "clm.student", p.assistant);
       push(p.assistant, w.date, "clm", "clm.student", p.assignee);
     });
@@ -84,18 +86,6 @@ export function workload(all = collectAssignments()) {
   return { map, avg, max: Math.max(1, ...counts) };
 }
 
-// For a role + optional gender, rank qualified publishers least-recently-used first
-// (so the UI can suggest a fair next pick). Exempt publishers (attend rarely) are
-// excluded by default; pass { includeExempt: true } to keep them.
-export function suggestFor(role, gender, { includeExempt = false, all = collectAssignments() } = {}) {
-  const last = {};
-  for (const a of all) if (a.role === role) if (!last[a.pubId] || a.date > last[a.pubId]) last[a.pubId] = a.date;
-  return store.get("publishers")
-    .filter((p) => p.active !== false && (p.roles || []).includes(role) && (!gender || p.gender === gender) && (includeExempt || !p.exempt))
-    .map((p) => ({ p, last: last[p.id] || "" }))
-    .sort((a, b) => (a.last || "").localeCompare(b.last || ""));
-}
-
 // Everyone who could take `role`, in the order they should be asked: longest
 // without it first, then exempt, then people not marked for it (`extra`, hidden
 // until searched). `meta` says when they last had it, or what else they already
@@ -116,30 +106,4 @@ export function pickOptions(role, { date = null, current = null, gender = null, 
       meta: r === 2 ? text.unmarked : busy[p.id] && p.id !== current ? [...busy[p.id]].map(busyLabel).join(", ")
         : r === 1 ? text.exempt : last[p.id] ? dateLabel(last[p.id]) : text.never,
     }));
-}
-
-const daysBetween = (isoA, isoB) => Math.round((new Date(isoA + "T00:00:00") - new Date(isoB + "T00:00:00")) / 86400000);
-
-// Active, non-exempt, (optionally role-)qualified publishers ranked by how long
-// they've gone without ANY assignment — never-assigned first. days = null → never.
-export function missingSince(role = null, all = collectAssignments()) {
-  const last = {};
-  for (const a of all) if (!last[a.pubId] || a.date > last[a.pubId]) last[a.pubId] = a.date;
-  const today = new Date().toISOString().slice(0, 10);
-  return store.get("publishers")
-    .filter((p) => p.active !== false && !p.exempt && (!role || (p.roles || []).includes(role)))
-    .map((p) => ({ p, last: last[p.id] || null, days: last[p.id] ? Math.max(0, daysBetween(today, last[p.id])) : null }))
-    .sort((a, b) => (a.days == null ? -1 : b.days == null ? 1 : b.days - a.days));
-}
-
-// Publishers with ≥2 assignments within the last `windowWeeks` weeks, with counts,
-// sorted busiest-first — surfaces who is being leaned on too heavily lately.
-export function recentRepeats(windowWeeks = 8, all = collectAssignments()) {
-  const cutoff = new Date(Date.now() - windowWeeks * 7 * 86400000).toISOString().slice(0, 10);
-  const count = {};
-  for (const a of all) if (a.date && a.date >= cutoff) count[a.pubId] = (count[a.pubId] || 0) + 1;
-  const pubs = store.get("publishers");
-  return Object.entries(count).filter(([, n]) => n >= 2)
-    .map(([id, n]) => ({ p: pubs.find((x) => x.id === id) || { id }, count: n }))
-    .sort((a, b) => b.count - a.count);
 }

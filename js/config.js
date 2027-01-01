@@ -43,6 +43,9 @@ export const CLM_SECTIONS = [
   { key: "living", icon: "flame", cls: "living" },
 ];
 
+// A discussion among the ministry parts goes to those marked for the Living parts.
+export const markedAs = (role) => (role === "clm.discussion" ? "clm.living" : role);
+
 // Assignment roles a publisher can be qualified for, grouped by area
 // (names in words.js, read with roleLabel). Audio / video has none: any brother can do any part.
 export const ROLES = [

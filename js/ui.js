@@ -187,9 +187,9 @@ export function modal({ title, body, actions = [], size, onClose }) {
   }, onClose);
 }
 
-export function drawer({ title, body, action }) {
+export function drawer({ title, body, action, wide = false }) {
   return openLayer((close) => {
-    const d = el("div", { class: "drawer", role: "dialog", "aria-modal": "true", "aria-label": title || "", tabIndex: -1 },
+    const d = el("div", { class: `drawer ${wide ? "wide" : ""}`, role: "dialog", "aria-modal": "true", "aria-label": title || "", tabIndex: -1 },
       el("div", { class: "drawer-head" }, el("h3", { class: "grow" }, title || ""),
         action ? el("button", { class: "btn btn-sm", type: "button", onClick: () => { close(); action.onClick(); } }, icon(action.icon, 15), action.label) : null,
         el("button", { class: "btn btn-icon btn-ghost btn-sm", onClick: close, "aria-label": t("close") }, icon("x", 18))),

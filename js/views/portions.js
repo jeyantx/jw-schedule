@@ -21,7 +21,8 @@ import { getLang, t, word } from "../i18n.js";
 import { PORTION_CODES } from "../words.js";
 import { el, icon, modal, toast, toolbar, seg } from "../ui.js";
 import { S, shortDate } from "../state.js";
-import { pubLabel, groupLabel, contentLangFor } from "../features/boards.js";
+import { pubLabel, contentLangFor } from "../features/boards.js";
+import { openProfile } from "./publishers.js";
 import { ND_CODE, isStudentPart, slotsFor, codeFor, roleFor, ndList, isVolunteer,
          addNd, removeNd, setVolunteer, reassign } from "../features/ndPortions.js";
 
@@ -46,7 +47,7 @@ export function portionMatrix(year, clm = store.get("clm")) {
     const mi = new Date(w.date + "T00:00:00").getMonth();
     const secs = w.sections || {};
     const visit = (secKey, idx, part) => {
-      if (!part || !isStudentPart(secKey, idx)) return;
+      if (!part || !isStudentPart(secKey, idx, part)) return;
       const code = codeFor(part, secKey);
       const where = { weekId: w.id, date: w.date, secKey, idx };
       for (const slot of slotsFor(secKey)) {
@@ -70,7 +71,7 @@ export function monthStudentParts(year, mi, clm = store.get("clm")) {
     if (new Date(w.date + "T00:00:00").getMonth() !== mi) continue;
     const secs = w.sections || {};
     const visit = (secKey, idx, part) => {
-      if (!part || !isStudentPart(secKey, idx)) return;
+      if (!part || !isStudentPart(secKey, idx, part)) return;
       for (const slot of slotsFor(secKey)) {
         out.push({ weekId: w.id, date: w.date, secKey, idx, slot,
                    code: codeFor(part, secKey), no: secKey === "treasures" ? 3 : idx + 4, holder: part[slot] || null });
@@ -124,23 +125,19 @@ export function renderPortions() {
       return true;
     });
 
-    // group rows by field-service group (grouped view), ungrouped last
-    const groups = store.get("groups");
-    const order = [...groups.map((g) => ({ id: g.id, label: groupLabel(g, clang) })), { id: "", label: L("குழு இல்லை", "No group") }];
+    // brothers, then sisters, each by name
     tbody.replaceChildren();
     let shown = 0;
-    order.forEach((grp) => {
-      const rows = pubs.filter((p) => (p.groupId || "") === grp.id)
-        .sort((a, b) => pubLabel(a, clang).localeCompare(pubLabel(b, clang)));
+    [["brother", L("சகோதரர்கள்", "Brothers")], ["sister", L("சகோதரிகள்", "Sisters")]].forEach(([gender, title]) => {
+      const rows = pubs.filter((p) => (p.gender === "sister" ? "sister" : "brother") === gender).sort((a, b) => pubLabel(a, clang).localeCompare(pubLabel(b, clang)));
       if (!rows.length) return;
-      tbody.append(el("tr", { class: "portions-group" },
-        el("td", { class: "sticky-col ta", colSpan: 14 }, grp.label)));
+      tbody.append(el("tr", { class: "portions-group" }, el("td", { class: "sticky-col", colSpan: 14 }, title, " ", el("span", { class: "num" }, rows.length))));
       rows.forEach((p) => {
         shown++;
         const mine = cells[p.id] || Array.from({ length: 12 }, () => []);
         const total = mine.reduce((n, arr) => n + arr.length, 0);
         tbody.append(el("tr", {},
-          el("td", { class: "sticky-col ta", style: { fontWeight: 600 } }, pubLabel(p, clang)),
+          el("td", { class: "sticky-col ta" }, el("button", { class: "linkname ta", type: "button", title: t("history"), onClick: () => openProfile(p, { popup: true }) }, pubLabel(p, clang)), p.active === false ? el("span", { class: "tag" }, t("inactive")) : null),
           el("td", { style: { textAlign: "center" } }, total ? el("b", {}, total) : el("span", { class: "muted" }, "—")),
           ...mine.map((chips, mi) => el("td", {
             class: `pcell ${canEdit ? "editable" : ""}`,

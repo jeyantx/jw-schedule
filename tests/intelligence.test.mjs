@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 const { store } = await import("../js/store.js");
-const { collectAssignments, statsFor, workload, suggestFor } = await import("../js/features/intelligence.js");
+const { collectAssignments, statsFor, workload } = await import("../js/features/intelligence.js");
 
 store.docs.publishers = [
   { id: "p1", name: "A", gender: "brother", roles: ["clm.chairman", "av.mixer"] },
@@ -34,10 +34,4 @@ test("statsFor: totals, partners, last date", () => {
 test("workload map + average", () => {
   const w = workload();
   assert.ok(w.map.p1 > 0 && w.map.p2 > 0 && w.avg > 0);
-});
-
-test("suggestFor ranks least-recently-used qualified publisher first", () => {
-  // p1 did av.mixer on 2026-05-06; p2 has no mixer assignment in that role table order
-  const ranked = suggestFor("av.mixer", null);
-  assert.equal(ranked[0].p.id, "p2");
 });

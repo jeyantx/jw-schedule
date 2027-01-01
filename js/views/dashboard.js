@@ -5,7 +5,8 @@
 // ============================================================================
 import { store } from "../store.js";
 import { getLang, getContentLang, t, word, roleLabel } from "../i18n.js";
-import { PORTION_CODES } from "../words.js";
+import { APPLY_CODES } from "../words.js";
+import { isDiscussion } from "../features/ndPortions.js";
 import { el, icon, combo } from "../ui.js";
 import { S, monthKey, shortDate, weekdayName, monthDates, todayIso } from "../state.js";
 import { collectAssignments } from "../features/intelligence.js";
@@ -184,7 +185,7 @@ export function renderDashboard() {
     for (const key of ["treasures", "apply", "living"]) for (const [i, p] of ((w.sections || {})[key] || []).entries()) {
       n++;
       const cbs = p.cbs || p.reader === true || typeof p.reader === "string";
-      const label = key === "apply" ? (PORTION_CODES.includes(p.type) ? word(`part.${p.type}`, clang) : roleLabel("clm.student", clang))
+      const label = key === "apply" ? (isDiscussion(p) ? word("part.D", clang) : APPLY_CODES.includes(p.type) ? word(`part.${p.type}`, clang) : roleLabel("clm.student", clang))
         : key === "treasures" ? (i === 2 ? word("sheet.bible", clang) : roleLabel(["clm.treasures", "clm.gems"][i] || "clm.treasures", clang))
         : cbs ? word("sheet.study", clang) : p.title || roleLabel("clm.living", clang);
       const who = [nm(p.assignee), nm(p.assistant), typeof p.reader === "string" ? nm(p.reader) : ""].filter(Boolean).join(" + ");

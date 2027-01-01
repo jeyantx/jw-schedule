@@ -14,7 +14,7 @@ export function renderGroups() {
   const groups = store.get("groups");
   const label = (p) => pubLabel(p, lang);
   const byName = (a, b) => label(a).localeCompare(label(b));
-  const person = (id) => { const p = store.get("publishers").find((x) => x.id === id); return p ? label(p) : null; };
+  const person = (id) => { const p = store.get("publishers").find((x) => x.id === id); return p && p.active !== false ? label(p) : null; };
   const loose = pubs.filter((p) => !groups.some((g) => g.id === p.groupId)).sort(byName);
 
   const moveTo = (ids, groupId) => store.set("publishers", store.get("publishers").map((p) => (ids.includes(p.id) ? { ...p, groupId } : p)));

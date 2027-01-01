@@ -6,6 +6,7 @@
 // pages and turns them into the app's weeks. Names are never touched here.
 // ============================================================================
 import { api } from "../api.js";
+import { portionType } from "./ndPortions.js";
 
 const MONTHS = {
   en: ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"],
@@ -45,16 +46,6 @@ export function weekStart(heading, issue) {
 }
 
 const MINUTES = /\(\s*(\d+)\s*(?:min|நிமி)[^)]*\)/i;
-function portionType(title) {
-  const t = title.toLowerCase();
-  if (/starting a conversation/.test(t) || /பேச ஆரம்பி/.test(title)) return "SC";
-  if (/following up/.test(t) || /மறுபடியும் சந்திப்/.test(title)) return "FU";
-  if (/making disciples/.test(t) || /சீஷர்களை உருவாக்/.test(title)) return "MD";
-  if (/explaining your beliefs/.test(t) || /நம்பிக்கைகளை விளக்/.test(title)) return "EB";
-  if (/^talk\b/.test(t) || /^பேச்சு/.test(title)) return "T";
-  return null;                                                   // a discussion or video: no student code
-}
-
 // What the person with the part needs at a glance: the setting and the lesson for
 // a student part ("House to house · lmd lesson 1 point 3"), the verses for the reading.
 function shortInfo(after, reading) {
@@ -95,7 +86,7 @@ const ROLE = { gems: "clm.gems", reading: "clm.student", talk: "clm.treasures" }
 export function toParts(program) {
   return {
     treasures: program.treasures.map((p) => clean({ min: p.min, title: p.title, info: p.info, gender: "brother", role: ROLE[p.kind] })),
-    apply: program.apply.map((p) => ({ ...clean({ min: p.min, title: p.title, info: p.info, role: "clm.student" }), type: p.type || null })),
+    apply: program.apply.map((p) => ({ ...clean({ min: p.min, title: p.title, info: p.info, role: "clm.student" }), type: p.type || "D" })),
     // reader:true marks the Bible Study before a reader is chosen (see clmSheet.js)
     living: program.living.map((p) => clean(p.cbs ? { min: p.min || 30, title: p.title, role: "clm.cbs.conductor", gender: "brother", cbs: true, reader: true }
       : { min: p.min, title: p.title, role: "clm.living", gender: "brother" })),

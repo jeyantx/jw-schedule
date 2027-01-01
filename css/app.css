@@ -436,3 +436,31 @@ table.wording .wc { width: 116px; } table.wording textarea.input { display: bloc
 .export-form { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 18px; } .export-form .seg { display: flex; } .export-form .seg button { flex: 1; }
 @media (max-width: 700px) { .parts li { flex-wrap: wrap; padding-bottom: 10px; border-bottom: 1px solid var(--border); } .parts-n { flex: 1 1 100%; } .parts .select { flex: 1; } .two .select { flex: 1; width: auto; } }
 @media (max-width: 700px) { .toolbar-r { flex-wrap: wrap; } .export-form { grid-template-columns: minmax(0, 1fr); } }
+
+/* ---- Helper ---- */
+.drawer.wide { width: min(600px, 100vw); }
+.hchips { display: flex; flex-wrap: wrap; gap: 7px; }
+.hchip { display: inline-flex; align-items: center; gap: 7px; min-height: 34px; padding: 4px 12px; border: 1px solid var(--border-strong); border-radius: var(--r-sm); background: var(--surface); font-size: var(--fs-sm); font-weight: 600; }
+.hchip b { min-width: 19px; padding: 0 5px; border-radius: 4px; background: var(--surface-3); font-size: var(--fs-xs); line-height: 19px; text-align: center; }
+:is(.hchip, .hslot):hover { border-color: var(--accent); }
+.hchip[aria-pressed=true] { border-color: var(--accent); background: var(--accent); color: #fff; } .hchip[aria-pressed=true] b { background: #fff; color: var(--accent); }
+[data-theme="dark"] .hchip[aria-pressed=true] { color: var(--bg); } [data-theme="dark"] .hchip[aria-pressed=true] b { background: var(--bg); }
+.hplace { margin-top: 18px; } .helper h4 { font-size: var(--fs-md); font-weight: 700; }
+.hslots { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 8px; }
+.hslot { display: grid; padding: 6px 12px; border: 1px solid var(--border-strong); border-radius: var(--r-sm); background: var(--surface); text-align: left; font-size: var(--fs-sm); line-height: 1.4; }
+.hslot span { max-width: 230px; overflow: hidden; color: var(--text-2); text-overflow: ellipsis; white-space: nowrap; } .hslot[aria-pressed=true] { border-color: var(--accent); background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent); }
+.hhead { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; margin-top: 22px; padding-bottom: 8px; border-bottom: 1px solid var(--border); } .hhead h4 { margin-right: auto; }
+.hlist { margin: 0; padding: 0; list-style: none; }
+.hlist li { display: flex; align-items: center; gap: 12px; padding: 4px 0; border-bottom: 1px solid var(--border); }
+.hname { display: grid; flex: 1; min-width: 0; padding: 6px 8px; border-radius: var(--r-sm); text-align: left; line-height: 1.4; } .hname:hover { background: var(--surface-2); } .hname:hover b { color: var(--accent); }
+.hname small { color: var(--text-2); font-size: var(--fs-sm); } .hname .why { color: var(--warn); } .hname .good { color: var(--ok); }
+.hlist :is(.t2, .t3) .hname b { color: var(--text-3); }
+.hyear { display: grid; justify-items: end; gap: 3px; } .hyear small { color: var(--text-3); font-size: var(--fs-xs); }
+.strip { display: inline-flex; gap: 2px; } .strip i, .strip-k { display: inline-block; width: 9px; height: 13px; border-radius: 2px; background: var(--surface-3); }
+:is(.strip i, .strip-k, .pf-year i).m2, .pf-year .m2 i { background: var(--accent); } :is(.strip i, .strip-k).m1, .pf-year .m1 i { background: color-mix(in srgb, var(--accent) 32%, var(--surface-3)); }
+.hkey { margin-top: 14px; }
+.pf-year { display: grid; grid-template-columns: repeat(12, 1fr); gap: 4px; margin-top: 14px; } .pf-year span { display: grid; gap: 3px; text-align: center; } .pf-year i { height: 18px; border-radius: 3px; background: var(--surface-3); } .pf-year small { color: var(--text-3); font-size: var(--fs-xs); }
+.pf-table { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); } .pf-table :is(th, td) { padding: 7px 6px; border-bottom: 1px solid var(--border); text-align: right; white-space: nowrap; } .pf-table :is(th, td):first-child { text-align: left; white-space: normal; } .pf-table th { color: var(--text-3); font-weight: 600; } .pf-table .on td { background: var(--accent-soft); font-weight: 700; }
+.pf-list .nd { color: var(--text-3); } .plain-list { margin: 10px 0 0; padding-left: 20px; list-style: disc; }
+.part-pop dd .linkname { font: inherit; } .pp-body > .btn { margin-top: 10px; }
+@media (max-width: 700px) { .hlist li { flex-wrap: wrap; gap: 4px 10px; padding: 8px 0; } .hname { flex: 1 1 58%; } .hlist .btn { height: 38px; } .hyear { justify-items: start; margin-left: 8px; } .hlist li > .hyear { order: 3; flex: 1 1 100%; display: flex; align-items: center; gap: 10px; } .hslot span { max-width: 200px; } }

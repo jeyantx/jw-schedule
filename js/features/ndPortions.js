@@ -26,10 +26,25 @@
 export const ND_CODE = "ND";
 export const SLOTS = ["assignee", "assistant"];
 
-// Which parts are "student portions" (the ones the matrix tracks):
-// every apply-section part, plus the 4-min Bible Reading at treasures[2].
-export function isStudentPart(secKey, idx) {
-  if (secKey === "apply") return true;
+// The student part's code, read from its title ("Following Up", "மறுபடியும் சந்திப்பது"…).
+export function portionType(title) {
+  const t = title.toLowerCase();
+  if (/starting a conversation/.test(t) || /பேச ஆரம்பி/.test(title)) return "SC";
+  if (/following up/.test(t) || /மறுபடியும் சந்திப்/.test(title)) return "FU";
+  if (/making disciples/.test(t) || /சீஷர்களை உருவாக்/.test(title)) return "MD";
+  if (/explaining your beliefs/.test(t) || /நம்பிக்கைகளை விளக்/.test(title)) return "EB";
+  if (/^talk\b/.test(t) || /^பேச்சு/.test(title)) return "T";
+  return null;                                                   // a discussion or video: no student code
+}
+// Some weeks have a discussion with the audience among the ministry parts. An
+// appointed brother leads it; it is nobody's student part. Older weeks carry only
+// its title, no code.
+export const isDiscussion = (part) => !!part && (part.type === "D" || (!part.type && !part.assistant && !!part.title && !portionType(part.title)));
+
+// Which parts are "student portions" (the ones the matrix tracks): the apply
+// section's parts except a discussion, plus the 4-min Bible Reading at treasures[2].
+export function isStudentPart(secKey, idx, part = null) {
+  if (secKey === "apply") return !isDiscussion(part);
   if (secKey === "treasures") return idx === 2;
   return false;
 }

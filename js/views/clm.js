@@ -4,14 +4,16 @@
 // ============================================================================
 import { store, uid } from "../store.js";
 import { api } from "../api.js";
-import { CLM_SECTIONS } from "../config.js";
-import { PORTION_CODES, WORDS } from "../words.js";
+import { CLM_SECTIONS, markedAs } from "../config.js";
+import { APPLY_CODES, WORDS } from "../words.js";
 import { getLang, t, word, roleLabel } from "../i18n.js";
-import { el, icon, toast, combo, drawer, modal, menu, toolbar } from "../ui.js";
+import { el, icon, toast, combo, modal, menu, toolbar } from "../ui.js";
 import { statusText } from "./status.js";
 import { S, inMonth, monthName, fmtDate, monthDates } from "../state.js";
 import { kindMeetingDays, pubLabel, contentLangFor, congLabel, monthStatus } from "../features/boards.js";
-import { missingSince, recentRepeats, statsFor, collectAssignments } from "../features/intelligence.js";
+import { weekSlots, rankFor, turns, midweekRecords } from "../features/helper.js";
+import { openHelper, midweekPart } from "./helper.js";
+import { openProfile } from "./publishers.js";
 import { programmesFor, newWeek, completeWeek, pendingWeekDates, workbookPageUrl } from "../features/workbook.js";
 import { buildClmHtml, buildClmWeekHtml, clmTitle } from "../features/clmSheet.js";
 import { DAY_TINTS } from "../features/clmTemplate.js";
@@ -19,7 +21,7 @@ import { toPastel, spreadDistinct, sampleImageColor, hexToRgb, hslToHex } from "
 import { exportMenu } from "../features/pdf.js";
 import { assetDataUri } from "../features/assets.js";
 import { clmIcon } from "../features/clmIcons.js";
-import { isStudentPart, isVolunteer, ndList, reassign, removeNd } from "../features/ndPortions.js";
+import { isStudentPart, isDiscussion, isVolunteer, ndList, reassign, removeNd } from "../features/ndPortions.js";
 
 let editing = null; // { weekId, path, type }
 // BUG 6: one auto-fill at a time. Module-level so the flag survives re-renders;
@@ -33,7 +35,7 @@ const storedPicture = async (src) => (isStored(src) ? (await fetch(src)).blob() 
 // a broken-picture icon is worse than none.
 const printable = (weeks) => (weeks || []).map((w) => (w.image && !isStored(w.image) ? { ...w, image: undefined } : w));
 // Ministry-portion type codes (apply section) — feed the Student Portions matrix.
-export const PORTION_TYPES = PORTION_CODES;
+export const PORTION_TYPES = APPLY_CODES;
 
 // Eight evenly-spread pale pastels offered in the week-colour picker. Built via
 // hslToHex (high L / modest S) so every preset is guaranteed light enough for
@@ -70,27 +72,12 @@ export function renderClm() {
     store.set("clm", all);
   };
 
-  // Intelligence computed ONCE per render (not per cell): last-assigned date +
-  // count-this-year per publisher, used to rank + annotate the combo options.
-  const memoAll = collectAssignments();
-  const thisYear = String(S.month.getFullYear());
-  const lastOverall = {}, countYear = {};
-  for (const a of memoAll) {
-    if (a.date && (!lastOverall[a.pubId] || a.date > lastOverall[a.pubId])) lastOverall[a.pubId] = a.date;
-    if ((a.date || "").startsWith(thisYear)) countYear[a.pubId] = (countYear[a.pubId] || 0) + 1;
-  }
   const L = (ta, en) => (lang === "ta" ? ta : en);
   const shortIso = (iso) => fmtDate(iso, lang).replace(/,\s*\d{4}$/, "");
-  const metaFor = (p) => {
-    const parts = [];
-    if (lastOverall[p.id]) parts.push(shortIso(lastOverall[p.id]));
-    if (countYear[p.id]) parts.push(String(countYear[p.id]));
-    return parts.join(" · ");
-  };
 
   /* -- toolbar: the everyday actions as buttons, the rest under "More" -- */
   const addBtn = el("button", { class: "btn", onClick: () => chooseAdd(defaultDate()) }, icon("plus", 16), t("addWeek"));
-  const helperBtn = el("button", { class: "btn", onClick: openHelper }, icon("userCheck", 16), t("helper"));
+  const helperBtn = el("button", { class: "btn", onClick: () => openHelper() }, icon("userCheck", 16), t("helper"));
   const autoBtn = el("button", { class: "btn fill", disabled: autofillRunning, onClick: () => fillMonth() }, icon("wand", 16), L("பயிற்சிப் புத்தகத்திலிருந்து நிரப்பு", "Fill from workbook"));
   const pdfBtn = el("button", { class: "btn btn-primary", onClick: doExport }, icon("share", 16), lang === "ta" ? "ஏற்றுமதி" : "Export");
   const moreBtn = el("button", { class: "btn btn-icon", title: t("more"), "aria-label": t("more"), onClick: () => menu(moreBtn, [
@@ -337,12 +324,12 @@ export function renderClm() {
     const base = `sections.${secKey}.${idx}`;
     // Student portions (apply parts + the Bible Reading) carry ND / volunteer
     // bookkeeping; ctx lets the person cells open the reassign dialog.
-    const student = isStudentPart(secKey, idx);
+    const student = isStudentPart(secKey, idx, part), talkOver = secKey === "apply" && !student;
     const ctx = student ? { secKey, idx, part } : null;
     const who = el("div", { class: "who" });
-    who.append(personCell(w, `${base}.assignee`, part.role || "clm.student", part.gender, used, secKey === "living",
+    who.append(personCell(w, `${base}.assignee`, talkOver ? "clm.discussion" : part.role || "clm.student", talkOver ? "brother" : part.gender, used, secKey === "living",
       ctx && { ...ctx, slot: "assignee" }));
-    if (secKey === "apply") who.append(assistantCell(w, `${base}.assistant`, part.role || "clm.student", part.gender, used,
+    if (secKey === "apply" && (student || part.assistant)) who.append(assistantCell(w, `${base}.assistant`, part.role || "clm.student", part.gender, used,
       ctx && { ...ctx, slot: "assistant" }));
     if (student && ndList(part).length) who.append(ndMarks(w, secKey, idx, part));
 
@@ -356,10 +343,15 @@ export function renderClm() {
     const typeLabel = lang === "ta" ? "பகுதி வகை" : "Portion type";
     const typeSel = secKey !== "apply" ? null : canEdit
       ? el("select", { class: "type-chip", title: typeLabel, "aria-label": typeLabel,
-          onChange: (e) => { const next = clone(w); setPath(next, `${base}.type`, e.target.value || null); editing = null; commit(next); } },
+          onChange: (e) => {
+            const next = clone(w), q = next.sections.apply[idx]; q.type = e.target.value || null;
+            if (q.type !== "D") { editing = null; return commit(next); }
+            delete q.assistant; delete q.vol;      // a discussion has no assistant
+            change(w, next, `${no}. ${word("part.D", lang)}`);
+          } },
           el("option", { value: "" }, "—"),
-          ...PORTION_TYPES.map((c) => el("option", { value: c, selected: part.type === c }, c)))
-      : (part.type ? el("span", { class: "type-chip static" }, part.type) : null);
+          ...PORTION_TYPES.map((c) => el("option", { value: c, selected: c === (talkOver ? "D" : part.type), title: word(`part.${c}`, lang) }, c)))
+      : (part.type || talkOver ? el("span", { class: "type-chip static" }, talkOver ? "D" : part.type) : null);
 
     const noBtn = el("button", { class: "no", type: "button", "aria-haspopup": "dialog",
       "aria-label": `${no}. ${part.title || partKind(secKey, idx, part) || L("விவரங்கள்", "Details")}` }, String(no));
@@ -409,7 +401,7 @@ export function renderClm() {
       reassign(next.sections[secKey][idx], slot, nextId, { markNd, volunteer: volChk.checked });
       layer.close(); change(w, next, nextId ? `${pubName(prev)} → ${pubName(nextId)}` : markNd ? `${pubName(prev)} — ${t("notDone")}` : `${t("removed")} · ${pubName(prev)}`);
     };
-    const picker = combo({ options: optionsFor(role, gender).filter((o) => o.value !== prev), value: null, autofocus: true,
+    const picker = combo({ options: optionsAt(w, `sections.${secKey}.${idx}.${slot}`, gender).filter((o) => o.value !== prev), value: null, autofocus: true,
       placeholder: L("புதியவரின் பெயர்", "Name of the new person"), onSelect: (v) => { nextId = v; volChk.checked = false; refresh(); if (v) setTimeout(() => swap.focus(), 0); } });
     refresh();
     layer = modal({ title: t("changeAssignment"), body: el("div", { class: "form" },
@@ -451,7 +443,8 @@ export function renderClm() {
   /* ---------- portion details (hover or tap the number) ---------- */
   function partKind(secKey, idx, part) {
     if (secKey === "treasures") return idx === 2 ? word("sheet.bible", lang) : roleLabel(part.role || ["clm.treasures", "clm.gems"][idx] || "clm.treasures", lang);
-    if (secKey === "apply") return PORTION_CODES.includes(part.type) ? word(`part.${part.type}`, lang) : L("மாணவர் பகுதி", "Student portion");
+    if (secKey === "apply" && isDiscussion(part)) return word("part.D", lang);
+    if (secKey === "apply") return APPLY_CODES.includes(part.type) ? word(`part.${part.type}`, lang) : L("மாணவர் பகுதி", "Student portion");
     return isCbsPart(part) ? word("sheet.study", lang) : L("பகுதி", "Part");
   }
 
@@ -473,14 +466,15 @@ export function renderClm() {
       const top = right ? r.top - 10 : r.bottom + gap + b.height <= innerHeight - 8 ? r.bottom + gap : r.top - gap - b.height;
       pop.style.top = `${Math.max(8, Math.min(top, innerHeight - b.height - 8))}px`;
     };
+    const openHere = () => weekSlots(w).find((s) => s.path.startsWith(`sections.${secKey}.${idx}.`) && !s.id && !s.optional);
     const open = () => {
       if (pop) return;
       document.querySelectorAll(".part-pop").forEach((n) => n.remove());
-      const sec = CLM_SECTIONS.find((x) => x.key === secKey);
-      const last = (id, role) => memoAll.filter((a) => a.pubId === id && a.role === role && a.date && a.date < w.date).reduce((m, a) => (a.date > m ? a.date : m), "");
-      const person = (label, id, role, vol) => id ? [el("dt", {}, label), el("dd", { class: "ta" }, pubName(id), vol ? ` (${t("volunteer")})` : "",
-        el("small", {}, last(id, role) ? `${L("இதற்கு முன்", "Before this")}: ${shortIso(last(id, role))}` : L("முதல் முறை", "First time")))] : null;
-      const role = part.role || (secKey === "apply" ? "clm.student" : secKey === "living" ? "clm.living" : "clm.treasures");
+      const sec = CLM_SECTIONS.find((x) => x.key === secKey), talk = secKey === "apply" && isDiscussion(part);
+      const records = midweekRecords(store.get("clm")), last = (id, key) => turns(records[id] || [], key, w.date).last;
+      const person = (label, id, key, vol) => id ? [el("dt", {}, label), el("dd", { class: "ta" }, el("button", { class: "linkname ta", type: "button", title: t("history"), onClick: () => { const p = pubs.find((x) => x.id === id); close(); if (p) openProfile(p, { popup: true, date: w.date }); } }, pubName(id)), vol ? ` (${t("volunteer")})` : "",
+        el("small", {}, last(id, key) ? `${L("இதற்கு முன்", "Before this")}: ${last(id, key).slice(0, 4) === w.date.slice(0, 4) ? shortIso(last(id, key)) : fmtDate(last(id, key), lang)}` : L("முதல் முறை", "First time")))] : null;
+      const mainKey = weekSlots(w).find((s) => s.path === `sections.${secKey}.${idx}.assignee`)?.key;
       const kind = partKind(secKey, idx, part);
       const title = el("div", { class: "pp-title" });
       // the heading already says what kind of part it is: don't print it twice
@@ -500,10 +494,11 @@ export function renderClm() {
       pop = el("div", { class: `part-pop ${sec.cls}`, role: "dialog", "aria-label": `${no}. ${kind}` },
         el("header", {}, clmIcon(secKey, 20), el("span", {}, `${no}. ${kind}`), part.min ? el("span", { class: "pp-min" }, `${part.min} ${word("sheet.min", lang)}`) : null),
         el("div", { class: "pp-body" }, title, part.info ? el("p", { class: "pp-info ta" }, part.info) : null,
-          el("dl", {}, person(secKey === "apply" ? L("மாணவர்", "Student") : isCbsPart(part) ? L("நடத்துபவர்", "Conductor") : L("நியமிக்கப்பட்டவர்", "Assigned to"), part.assignee, role, isVolunteer(part, "assignee")),
-            person(t("assistant"), part.assistant, "clm.student", isVolunteer(part, "assistant")),
-            person(t("reader"), typeof part.reader === "string" ? part.reader : null, "clm.cbs.reader"),
-            ndList(part).length ? [el("dt", {}, t("notDone")), el("dd", { class: "ta" }, ndList(part).map((r) => pubName(r.id)).join(", "))] : null)));
+          el("dl", {}, person(secKey === "apply" && !talk ? L("மாணவர்", "Student") : isCbsPart(part) ? L("நடத்துபவர்", "Conductor") : L("நியமிக்கப்பட்டவர்", "Assigned to"), part.assignee, mainKey, isVolunteer(part, "assignee")),
+            person(t("assistant"), part.assistant, "assistant", isVolunteer(part, "assistant")),
+            person(t("reader"), typeof part.reader === "string" ? part.reader : null, "reader"),
+            ndList(part).length ? [el("dt", {}, t("notDone")), el("dd", { class: "ta" }, ndList(part).map((r) => pubName(r.id)).join(", "))] : null),
+          canEdit && openHere() ? el("button", { class: "btn btn-sm", type: "button", onClick: () => { const s = openHere(); close(); openHelper(s); } }, icon("userCheck", 15), L("அடுத்து யார்?", "Who is next?")) : null));
       pop.addEventListener("mouseenter", () => clearTimeout(timer));
       pop.addEventListener("mouseleave", () => { if (!pinned) later(close, 180); });
       document.body.append(pop); place(); btn.setAttribute("aria-expanded", "true");
@@ -529,7 +524,7 @@ export function renderClm() {
   // another part that week), warn (not marked as qualified), vol (volunteer).
   function slotCell(w, path, val, text, { role, used, vol, empty, cls = "", onOpen }) {
     const dup = val && used[val] > 1;
-    const warn = val && role && !pubs.find((p) => p.id === val && (p.roles || []).includes(role));
+    const warn = val && role && !pubs.find((p) => p.id === val && (p.roles || []).includes(markedAs(role)));
     const tip = [vol && t("volunteer"),
       dup && L("இந்த வாரம் வேறு பகுதியும் உள்ளது", "Also has another part this week"),
       warn && L("இந்தப் பொறுப்புக்கு குறிக்கப்படவில்லை", "Not marked for this role")].filter(Boolean).join(" · ");
@@ -544,7 +539,7 @@ export function renderClm() {
     const title = allowFree ? getPath(w, titlePath) : null;
     if (isEditingAt(w, path)) {
       return combo({
-        options: optionsFor(role, gender), value: val || title || null, placeholder: t("assign"),
+        options: optionsAt(w, path, gender), value: val || title || null, placeholder: t("assign"),
         allowFree, freeOnBlur: false, autofocus: true, onCancel: () => stopEdit(path),
         onSelect: (v) => {
           const isPerson = pubs.some((p) => p.id === v);
@@ -566,7 +561,7 @@ export function renderClm() {
   function assistantCell(w, path, role, gender, used, ctx = null) {
     const val = getPath(w, path);
     if (isEditingAt(w, path)) {
-      return combo({ options: optionsFor(role, gender), value: val || null, placeholder: t("assistant"), autofocus: true, onCancel: () => stopEdit(path),
+      return combo({ options: optionsAt(w, path, gender), value: val || null, placeholder: t("assistant"), autofocus: true, onCancel: () => stopEdit(path),
         onSelect: (v) => {
           if (ctx) return commitStudentSlot(w, ctx, v);
           const next = clone(w); setPath(next, path, v); editing = null; commit(next);
@@ -585,7 +580,7 @@ export function renderClm() {
     const raw = getPath(w, path);
     const val = typeof raw === "string" ? raw : null;
     if (isEditingAt(w, path)) {
-      return combo({ options: optionsFor("clm.cbs.reader", "brother"), value: val, placeholder: t("reader"), autofocus: true, onCancel: () => stopEdit(path),
+      return combo({ options: optionsAt(w, path, "brother"), value: val, placeholder: t("reader"), autofocus: true, onCancel: () => stopEdit(path),
         onSelect: (v) => {
           const next = clone(w);
           setPath(next, `${base}.cbs`, true);
@@ -609,24 +604,18 @@ export function renderClm() {
 
   function startEdit(w, path, type) { editing = { weekId: w.id, path, type }; S.refresh(); }
 
-  function optionsFor(role, gender) {
-    // role-specific last-assigned, for least-recently-used ranking
-    const roleLast = {};
-    for (const a of memoAll) if (a.role === role && a.date && (!roleLast[a.pubId] || a.date > roleLast[a.pubId])) roleLast[a.pubId] = a.date;
-    const eligible = pubs.filter((p) => p.active !== false && (!role || (p.roles || []).includes(role)) && (!gender || p.gender === gender));
-    const active = eligible.filter((p) => !p.exempt)
-      .sort((a, b) => (roleLast[a.id] || "").localeCompare(roleLast[b.id] || "") || pubLabel(a, lang).localeCompare(pubLabel(b, lang)))
-      .map((p) => ({ value: p.id, label: pubLabel(p, lang), meta: metaFor(p) }));
-    // exempt publishers stay pickable, but sink to the bottom flagged as such
-    const exempt = eligible.filter((p) => p.exempt)
-      .sort((a, b) => pubLabel(a, lang).localeCompare(pubLabel(b, lang)))
-      .map((p) => ({ value: p.id, label: pubLabel(p, lang), meta: t("exempt") }));
-    // anyone else can still be found by typing (the cell then shows the amber marker)
-    const listed = new Set(eligible.map((p) => p.id));
-    const others = pubs.filter((p) => p.active !== false && !listed.has(p.id) && (!gender || p.gender === gender))
-      .sort((a, b) => pubLabel(a, lang).localeCompare(pubLabel(b, lang)))
-      .map((p) => ({ value: p.id, label: pubLabel(p, lang), meta: t("notMarked"), extra: true }));
-    return [...active, ...exempt, ...others].map((o) => { const p = pubs.find((x) => x.id === o.value); return { ...o, alt: `${p.name || ""} ${p.nameEn || ""}` }; });
+  // Names for a place, in the Helper's order: who is next for that very part. Those
+  // not marked for it stay hidden until typed (the cell then shows the amber marker).
+  function optionsAt(w, path, gender = null) {
+    const slot = weekSlots(w).find((s) => s.path === path) || { key: "assistant", path, weekId: w.id, date: w.date };
+    const list = rankFor(slot.key, { clm: store.get("clm"), pubs, date: w.date, slot, gender });
+    const note = (r) => r.why ? { exempt: () => t("exempt"), chairman: () => L("அன்றைய சேர்மன்", "Chairman that day"), busy: () => `${L("அதே நாளில்", "Same day")}: ${midweekPart(r.why.slot, lang)}`,
+      recent: () => `${shortIso(r.why.slot.date)}: ${midweekPart(r.why.slot, lang)}`, teaches: () => L("மற்றப் பகுதிகளை நடத்துபவர்", "Usually has other parts"), together: () => `${L("சேர்ந்து", "Together")}: ${shortIso(r.why.slot.date)}` }[r.why.kind]()
+      : r.next && (!r.last || r.gap !== dayGap(w.date, r.last)) ? shortIso(r.next) : r.last ? (r.last.slice(0, 4) === w.date.slice(0, 4) ? shortIso(r.last) : fmtDate(r.last, lang)) : t("neverYet");
+    const listed = new Set(list.map((r) => r.p.id)), option = (p, meta, extra) => ({ value: p.id, label: pubLabel(p, lang), alt: `${p.name || ""} ${p.nameEn || ""}`, meta, extra });
+    const current = getPath(w, path);
+    return [...list.map((r) => option(r.p, note(r))),
+      ...pubs.filter((p) => !listed.has(p.id) && (p.active !== false || p.id === current)).sort((a, b) => pubLabel(a, lang).localeCompare(pubLabel(b, lang))).map((p) => option(p, t("notMarked"), true))];
   }
 
   /* ---------- part add/remove ---------- */
@@ -736,46 +725,6 @@ export function renderClm() {
       { label: L("ரத்து", "Cancel"), onClick: (c) => c() },
       { label: L("சேமி", "Save"), class: "btn-primary", onClick: (c) => { writeSheet({ clmNotes: draft() }); toast(t("saved"), "ok"); c(); } },
     ] });
-  }
-
-  /* ---------- assignment helper drawer ---------- */
-  function openHelper() {
-    // Helper drawer is app chrome → names follow the UI language.
-    const nm = (id) => { const p = pubs.find((x) => x.id === id); return p ? pubLabel(p, lang) : (id || "—"); };
-    const L = (ta, en) => (lang === "ta" ? ta : en);
-    const rowLine = (main, meta) => el("div", { class: "spread", style: { padding: "7px 0", borderBottom: "1px solid var(--border)" } },
-      el("span", { class: "ta" }, main), el("span", { class: "hint" }, meta || ""));
-    const section = (title, nodes) => el("div", { style: { marginTop: "18px" } },
-      el("h4", { class: "form-h" }, title), ...nodes);
-
-    // a) Missing longest — top 10 active, non-exempt, sorted by days-since-last
-    const missing = missingSince(null, memoAll).slice(0, 10).map((m) =>
-      rowLine(nm(m.p.id), m.days == null ? t("never") : L(`${m.days} நாட்கள்`, `${m.days} days`)
-        + (m.last ? ` · ${shortIso(m.last)}` : "")));
-    // b) Frequent recently — recentRepeats(8)
-    const frequent = recentRepeats(8, memoAll).map((r) => rowLine(nm(r.p.id), `×${r.count}`));
-    // c) Pair history — pick a person, show their partners
-    const pairBox = el("div", { style: { marginTop: "6px" } });
-    const pairCombo = combo({
-      options: pubs.filter((p) => p.active !== false).sort((a, b) => pubLabel(a, lang).localeCompare(pubLabel(b, lang)))
-        .map((p) => ({ value: p.id, label: pubLabel(p, lang) })),
-      placeholder: L("நபரைத் தேர்வுசெய்", "Choose a person"),
-      onSelect: (v) => {
-        pairBox.replaceChildren();
-        if (!v) return;
-        const s = statsFor(v, memoAll);
-        if (!s.partners.length) { pairBox.append(el("p", { class: "muted" }, "—")); return; }
-        s.partners.forEach(([id, n]) => {
-          const last = s.history.find((h) => h.partnerId === id);
-          pairBox.append(rowLine(nm(id), `×${n}${last ? " · " + shortIso(last.date) : ""}`));
-        });
-      },
-    });
-
-    drawer({ title: t("helper"), body: el("div", {},
-      section(L("நீண்ட நாட்களாக இல்லாதவர்கள்", "Missing longest"), missing.length ? missing : [el("p", { class: "muted" }, "—")]),
-      section(L("அடிக்கடி வருபவர்கள்", "Frequent recently"), frequent.length ? frequent : [el("p", { class: "muted" }, "—")]),
-      section(L("ஜோடி வரலாறு", "Pair history"), [pairCombo, pairBox])) });
   }
 
   /* ---------- filling from the Meeting Workbook ---------- */
@@ -901,6 +850,7 @@ export function renderClm() {
 
 /* ---- helpers ------------------------------------------------------------ */
 const clone = (o) => JSON.parse(JSON.stringify(o));
+const dayGap = (a, b) => Math.round((Date.parse(a) - Date.parse(b)) / 864e5);
 
 // The CLM sheet table is fixed-geometry but its total width varies with the
 // number of weeks; clmTemplate emits it as `table{…;width:NNNpx}`. Parse that

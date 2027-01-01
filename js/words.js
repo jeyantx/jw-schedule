@@ -21,6 +21,7 @@ export const WORD_GROUPS = [
     "part.MD": ["சீஷர்களை உருவாக்குவது", "Making disciples"],
     "part.EB": ["நம்பிக்கைகளை விளக்குவது", "Explaining your beliefs"],
     "part.T": ["பேச்சு", "Talk"],
+    "part.D": ["கலந்தாலோசிப்பு", "Discussion"],
   } },
   { id: "print", area: "settings", title: ["மற்ற அச்சு அட்டவணைகள்", "The other printed sheets"], words: {
     "print.title": ["{name} சபையின் - {schedule}", "{name} — {schedule}"],
@@ -65,9 +66,14 @@ export const WORD_GROUPS = [
   { id: "roles", area: "publishers", title: ["பொறுப்புகள்", "Roles"], words: {
     "role.clm.chairman": ["சேர்மன்", "Chairman"],
     "role.clm.prayer": ["ஜெபம்", "Prayer"],
+    "role.clm.opening": ["ஆரம்ப ஜெபம்", "Opening prayer"],
+    "role.clm.closing": ["முடிவு ஜெபம்", "Closing prayer"],
     "role.clm.treasures": ["புதையல் பேச்சு", "Treasures Talk"],
     "role.clm.gems": ["ஆன்மீக முத்துகள்", "Spiritual Gems"],
     "role.clm.student": ["மாணவர்", "Student"],
+    "role.clm.assistant": ["உதவியாளர்", "Assistant"],
+    "role.clm.speech": ["மாணவர் பேச்சு", "Student talk"],
+    "role.clm.discussion": ["கலந்தாலோசிப்பு", "Discussion"],
     "role.clm.living": ["வாழ்க்கை பகுதி", "Living Discussion"],
     "role.clm.cbs.conductor": ["பைபிள் படிப்பு நடத்துபவர்", "Bible Study Conductor"],
     "role.clm.cbs.reader": ["வாசிப்பாளர்", "Bible Study Reader"],
@@ -90,3 +96,5 @@ const AV_PARTS = {
 };
 export const WORDS = Object.assign({}, AV_PARTS, ...WORD_GROUPS.map((g) => g.words));
 export const PORTION_CODES = ["SC", "FU", "MD", "EB", "T"];
+// D is the part in that section led by an appointed brother with the audience: not a student part.
+export const APPLY_CODES = [...PORTION_CODES, "D"];
