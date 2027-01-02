@@ -5,7 +5,7 @@
 import { store } from "../store.js";
 import { KINDS } from "../config.js";
 import { getLang, getStoredLang, setLang, t } from "../i18n.js";
-import { el, icon, toast, confirmDialog, seg } from "../ui.js";
+import { el, icon, toast, undoToast, confirmDialog, seg } from "../ui.js";
 import { THEMES } from "../features/boardTemplate.js";
 import { sheetPrefs, printPrefs, avParts } from "../features/boards.js";
 import { LOOKS, PAGES } from "../features/pdf.js";
@@ -133,7 +133,7 @@ export function renderSettings() {
       `This file has ${n("publishers")} people and ${n("clm")} midweek weeks. It replaces the schedules you have now.`), { confirm: L("மீட்டெடு", "Restore") }))) return;
     const before = Object.fromEntries(found.map((k) => [k, store.get(k)]));
     found.forEach((k) => store.set(k, data[k]));
-    toast(L("மீட்டெடுக்கப்பட்டது", "Restored"), "", { action: { label: t("undo"), onClick: () => found.forEach((k) => store.set(k, before[k])) } });
+    undoToast(L("மீட்டெடுக்கப்பட்டது", "Restored"), () => found.forEach((k) => store.set(k, before[k])));
   }
 }
 // Any date falling on weekday `d` (0 = Sunday), for its name.

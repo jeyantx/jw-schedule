@@ -22,6 +22,9 @@ import { renderTexts } from "./views/texts.js";
 import { makeRoster } from "./views/roster.js";
 import { renderWeekend } from "./views/weekend.js";
 import { renderPortions } from "./views/portions.js";
+import { undoTools } from "./views/changes.js";
+import { history } from "./features/history.js";
+import { AREAS } from "./config.js";
 
 const root = document.getElementById("app");
 
@@ -186,13 +189,17 @@ function renderShell() {
   const content = el("main", { class: "content", id: "content" });
   const tabs = el("nav", { class: "tabbar", "aria-label": t("more") });
   els = { sidebar, content, scrim, tabs };
+  // undo and redo for everyone who can change something
+  const edits = [...AREAS, "meta"].some((k) => store.canEditKind(k));
+  if (edits) history.start();
+  els.edits = edits;
   const topbar = buildTopbar();
   const shell = el("div", { class: `shell ${localStorage.getItem("jw_rail") === "1" ? "rail" : ""}` }, sidebar, el("div", { class: "main" }, topbar, content, tabs));
   els.shell = shell;
   mount(root, shell, scrim);
   buildSidebar(); buildTabs();
 
-  S.go = (name) => router.go(name);
+  S.go = (name) => router.go(name); S.route = () => router.current();
   S.refresh = () => renderView(router.current());
   // the shell's own pieces, for the pictures on the Wording screen
   S.drawMenu = () => el("aside", { class: "sidebar" }, sidebarNodes());
@@ -270,9 +277,9 @@ function buildTopbar() {
     step(1, "chevronRight", ta ? "அடுத்த மாதம்" : "Next month"));
   els.title = el("div", { class: "title" });
   els.sync = el("div", { class: "sync", role: "status" });
-  themeBtnEl = el("button", { class: "btn btn-icon btn-ghost", type: "button", title: t("theme"), "aria-label": t("theme"), onClick: () => menu(themeBtnEl, themeItems()) }, icon(THEME_ICON[themeMode()] || "auto", 18));
+  themeBtnEl = el("button", { class: "btn btn-icon btn-ghost theme-btn", type: "button", title: t("theme"), "aria-label": t("theme"), onClick: () => menu(themeBtnEl, themeItems()) }, icon(THEME_ICON[themeMode()] || "auto", 18));
   const user = el("button", { class: "avatar", type: "button", title: store.email, "aria-label": store.email, onClick: () => openUserMenu(user) }, (store.email || "?")[0].toUpperCase());
-  return el("header", { class: "topbar" }, els.title, els.monthNav, els.sync, langSwitch(), themeBtnEl, user);
+  return el("header", { class: "topbar" }, els.title, els.monthNav, els.sync, els.edits ? undoTools() : null, langSwitch(), themeBtnEl, user);
 }
 
 function updateSync(state) {
@@ -374,6 +381,7 @@ function openUserMenu(anchor) {
   menu(anchor, [
     { heading: store.email }, store.isAdmin() ? { heading: t(store.isOwner() ? "owner" : "adminRole") } : null,
     { label: t("settings"), icon: "settings", onClick: () => router.go("settings") },
+    themeBtnEl && !themeBtnEl.offsetParent && els.shell ? { label: t("theme"), icon: THEME_ICON[themeMode()] || "auto", onClick: () => menu(anchor, themeItems()) } : null,      // no room for its button on a phone
     "-",
     { label: t("signOut"), icon: "logout", onClick: signOut },
   ]);

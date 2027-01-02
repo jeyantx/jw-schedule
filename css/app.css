@@ -321,6 +321,7 @@ table.tbl tbody tr:last-child td { border-bottom: 0; }
 [data-theme="dark"] .mark.part { background: color-mix(in srgb, var(--k) 30%, var(--surface)); }
 
 /* ---- Narrow laptop ------------------------------------------------------------------------- */
+@media (min-width: 901px) and (max-width: 1180px) { .topbar { gap: 6px; padding: 0 12px 0 16px; } .topbar .month-nav { margin-left: 0; } .topbar .month-nav .label { min-width: 112px; padding: 0 2px; } .topbar .seg button { padding: 0 8px; } .undotools { padding-left: 4px; } .title h1 { font-size: 1.15rem; } }
 @media (max-width: 1180px) { .topbar .sync span { display: none; } .topbar .sync:is(.offline, .error) span { display: inline; } }
 @media (max-width: 1060px) { .set-cols, .dash-weeks { grid-template-columns: minmax(0, 1fr); } }
 
@@ -414,6 +415,8 @@ table.ruled tr.info .ecell { align-items: center; padding: 10px 14px; text-align
 /* Google's button is a light iframe: without this it gets a white box in the dark theme. */
 .g-slot, .g-slot iframe { color-scheme: light; }
 /* Narrow laptop windows: the screen name must fit even while "Offline" is shown. */
+/* no room for the language buttons beside undo and redo: they go to the foot of the menu, as on a phone */
+@media (min-width: 901px) and (max-width: 1060px) { .topbar .seg { display: none; } .shell:not(.rail) .side-foot { display: block; flex: none; padding: 10px 14px; border-top: 1px solid var(--border); } .side-foot .seg { display: flex; } .side-foot .seg button { flex: 1; } }
 @media (min-width: 901px) and (max-width: 1120px) { .topbar { gap: 7px; } .month-nav { margin-left: 0; } .month-nav .label { min-width: 104px; padding: 0 2px; } .topbar .seg button { padding-inline: 9px; } .topbar .title { flex-shrink: 0; } }
 .g-priv { display: inline-block; margin-top: 14px; }
 
@@ -533,3 +536,21 @@ table.ruled tr.dprow > td { height: auto; padding: 0; background: var(--surface-
   .dpick { min-height: 0; } .dpick > i { display: none !important; }
   .bp-first { flex-wrap: wrap; } .bp-first p { flex: 1 1 200px; } .bp-first .btn { flex: 1 1 100%; height: 42px; }
 }
+
+/* ---- undo, redo and the list of changes ------------------------------------ */
+.undotools { display: flex; flex: none; align-items: center; margin-left: 2px; padding-left: 8px; border-left: 1px solid var(--border); }
+.undotools .btn { color: var(--text); } .undotools [aria-disabled=true] { color: var(--border-strong); cursor: default; } .undotools [aria-disabled=true]:hover { background: none; }
+.tip { position: fixed; z-index: 96; display: grid; gap: 2px; max-width: min(340px, calc(100vw - 16px)); padding: 9px 13px; border-radius: var(--r-md); background: #1b2831; color: #f2f6f8; font-size: var(--fs-sm); line-height: 1.4; box-shadow: var(--shadow-md); pointer-events: none; }
+.tip b { font-weight: 700; } .tip small { color: #b9c8d1; font-size: var(--fs-xs); }
+.changes { margin: -18px -20px; }
+.changes h4 { padding: 11px 16px 8px; background: var(--surface-3); font-size: var(--fs-sm); font-weight: 700; color: var(--text-2); }
+.change { display: flex; align-items: center; gap: 12px; padding: 11px 16px; border-bottom: 1px solid var(--border); }
+.change > div { display: grid; flex: 1; min-width: 0; line-height: 1.4; overflow-wrap: anywhere; } .change b { font-weight: 600; } .change small { color: var(--text-3); font-size: var(--fs-sm); }
+.change .btn { flex: none; height: 34px; padding: 0 12px; font-size: var(--fs-sm); }
+.change.undone { background: var(--surface-2); } .change.undone b { color: var(--text-3); text-decoration: line-through; }
+@media (max-width: 700px) {
+  .undotools { order: 2; margin: 0; padding: 0; border: 0; } .undotools .btn { width: 40px; height: 42px; } .topbar .avatar { order: 3; }
+  .topbar .theme-btn { display: none; }
+  .change .btn { height: 44px; }
+}
+@media (max-width: 480px) { .topbar { column-gap: 4px; } .topbar .title .tile { display: none; } .topbar .title h1 { font-size: 1.1rem; } }

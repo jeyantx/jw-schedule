@@ -8,6 +8,7 @@ export const S = {
   month: firstOfMonth(new Date()),
   go: () => {},        // navigate to a route (set by app)
   refresh: () => {},   // re-render current view (set by app)
+  route: () => "",     // the screen on show (set by app)
 };
 
 export function shiftMonth(n) {

@@ -7,7 +7,7 @@ import { api } from "../api.js";
 import { CLM_SECTIONS, markedAs } from "../config.js";
 import { APPLY_CODES, WORDS } from "../words.js";
 import { getLang, t, word, roleLabel } from "../i18n.js";
-import { el, icon, toast, combo, modal, menu, toolbar } from "../ui.js";
+import { el, icon, toast, undoToast, combo, modal, menu, toolbar } from "../ui.js";
 import { statusText } from "./status.js";
 import { S, inMonth, monthName, fmtDate, monthDates } from "../state.js";
 import { kindMeetingDays, pubLabel, contentLangFor, congLabel, monthStatus } from "../features/boards.js";
@@ -195,8 +195,7 @@ export function renderClm() {
   // Delete straight away with an Undo, instead of a question every time.
   function removeWeek(w) {
     store.set("clm", store.get("clm").filter((x) => x.id !== w.id));
-    toast(`${t("removed")} · ${fmtDate(w.date, lang)}`, "", { action: { label: t("undo"),
-      onClick: () => { if (!store.get("clm").some((x) => x.id === w.id)) commit(w); } } });
+    undoToast(`${t("removed")} · ${fmtDate(w.date, lang)}`, () => { if (!store.get("clm").some((x) => x.id === w.id)) commit(w); });
   }
 
   // Placeholder for a midweek date with no saved week yet — UI-only (never
@@ -369,13 +368,16 @@ export function renderClm() {
   function ndMarks(w, secKey, idx, part) {
     return el("span", { class: "nd-marks" }, ndList(part).map((r) =>
       el("span", { class: `nd-chip ${r.vol ? "vol" : ""}`,
-        title: `${t("notDone")}${r.slot === "assistant" ? ` · ${t("assistant")}` : ""}${r.vol ? ` · ${t("volunteer")}` : ""}${canEdit ? ` — ${t("removeNd")}` : ""}`,
-        onClick: canEdit ? (e) => {
+        title: `${t("notDone")}${r.slot === "assistant" ? ` · ${t("assistant")}` : ""}${r.vol ? ` · ${t("volunteer")}` : ""}`,
+        // a small mark is easily touched by mistake, so it opens a menu first
+        ...(canEdit ? { role: "button", tabIndex: 0, "aria-haspopup": "menu", onKeydown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.currentTarget.click(); } }, onClick: (e) => {
           e.stopPropagation();
-          const next = clone(w);
-          removeNd(next.sections[secKey][idx], r.id, r.slot);
-          editing = null; commit(next);
-        } : null },
+          menu(e.currentTarget, [{ heading: `${t("notDone")} · ${pubName(r.id)}` }, { label: t("removeNd"), icon: "trash", danger: true, onClick: () => {
+            const next = clone(w);
+            removeNd(next.sections[secKey][idx], r.id, r.slot);
+            editing = null; commit(next);
+          } }]);
+        } } : {}) },
       "ND ", pubName(r.id))));
   }
 
@@ -779,9 +781,8 @@ export function renderClm() {
       store.set("clm", list);
       const after = JSON.stringify(list);
       tst.dismiss();
-      toast([added && L(`${added} வாரம் சேர்க்கப்பட்டது`, `${added} ${added === 1 ? "week" : "weeks"} added`), done.length && L(`${done.length} வாரம் நிறைவுசெய்யப்பட்டது`, `${done.length} completed`),
-        missing.length && L(`${missing.length} வாரத்திற்கு இன்னும் வெளிவரவில்லை`, `${missing.length} not out yet`)].filter(Boolean).join(" · "), "ok",
-      { action: { label: t("undo"), onClick: () => (JSON.stringify(store.get("clm")) === after ? store.set("clm", now) : toast(L("அதன்பிறகு மாற்றங்கள் உள்ளன", "The week has changed since"), "danger")) } });
+      undoToast([added && L(`${added} வாரம் சேர்க்கப்பட்டது`, `${added} ${added === 1 ? "week" : "weeks"} added`), done.length && L(`${done.length} வாரம் நிறைவுசெய்யப்பட்டது`, `${done.length} completed`),
+        missing.length && L(`${missing.length} வாரத்திற்கு இன்னும் வெளிவரவில்லை`, `${missing.length} not out yet`)].filter(Boolean).join(" · "), () => (JSON.stringify(store.get("clm")) === after ? store.set("clm", now) : toast(L("அதன்பிறகு மாற்றங்கள் உள்ளன", "The week has changed since"), "danger")), "ok");
     } catch (e) {
       tst.update(e.status === 0 || e.status >= 500 ? L("பயிற்சிப் புத்தகத்தைப் பெற முடியவில்லை. சிறிது நேரம் கழித்து முயலவும்.", "Couldn't get the workbook. Please try again in a moment.") : e.message, "danger");
     } finally { autofillRunning = false; S.refresh(); }

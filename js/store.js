@@ -28,6 +28,7 @@ class Store {
     this._timers = new Map();
     setApiSession(this.session);
     this._inflight = new Set();  // kinds with a PUT on the wire
+    this.onChange = null;        // (kind, before, after) on every edit made here
     this._retry = null;
     window.addEventListener("online", () => this._flushAll());
     // Leaving the tab (phone lock, app switch) → push now rather than wait out the debounce.
@@ -130,12 +131,27 @@ class Store {
   get(kind) { return this.docs[kind] != null ? this.docs[kind] : defaultFor(kind); }
 
   set(kind, doc) {
-    this._setDirty(kind, this.get(kind));   // remember the pre-edit copy (first edit only)
+    const before = this.get(kind);
+    this._setDirty(kind, before);   // remember the pre-edit copy (first edit only)
     this.docs[kind] = doc;
     if (kind === "meta") setTexts(doc && doc.texts);
     this._writeCache(kind, doc);
+    if (this.onChange) this.onChange(kind, before, doc);    // the history of changes
     this._emit();
     this._queueSave(kind, doc);
+  }
+  // The server's copy of some documents, unless something here still has to be saved.
+  async refresh(kinds) {
+    const congId = this.congId; let news = false;
+    await Promise.all(kinds.map(async (kind) => {
+      await this._flush(kind);
+      if (this._pending.has(kind) || this._inflight.has(kind)) return;
+      let doc; try { doc = await api.getData(congId, kind); } catch { return; }     // offline: what is here has to do
+      if (this.congId !== congId || this._pending.has(kind) || JSON.stringify(doc) === JSON.stringify(this.docs[kind])) return;
+      this.docs[kind] = doc != null ? doc : defaultFor(kind); this._writeCache(kind, this.docs[kind]); news = true;
+      if (kind === "meta") setTexts(this.docs.meta.texts);
+    }));
+    if (news) this._emit();
   }
 
   _queueSave(kind, doc) {

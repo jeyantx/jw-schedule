@@ -66,6 +66,9 @@ export const api = {
   getAllData: (id) => request("GET", `/congregations/${id}/data`),
   getData: (id, kind) => request("GET", `/congregations/${id}/data/${kind}`),
   putData: (id, kind, doc) => request("PUT", `/congregations/${id}/data/${kind}`, doc),
+  // The list of changes (features/history.js): { entries: [...] }, newest first.
+  history: (id) => request("GET", `/congregations/${id}/history`),
+  addHistory: (id, entries) => request("POST", `/congregations/${id}/history`, { entries }),
   // PDF: returns a Blob. marginMm (0..50) is applied evenly to all four sides
   // by the backend; omitted → backend default (10mm).
   pdf: async (html, { landscape = true, format = "A4", marginMm, filename = "schedule" } = {}) => {

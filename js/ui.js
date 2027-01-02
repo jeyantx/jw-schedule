@@ -45,6 +45,8 @@ const PATHS = {
   user: "M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8",
   userCheck: "M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M11 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8M16 11l2 2 4-4",
   calendar: "M8 2v4M16 2v4M3 10h18M5 4h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z",
+  undo: "M9 14 4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11", redo: "M15 14l5-5-5-5M20 9H9.5a5.5 5.5 0 0 0 0 11H13",
+  clock: "M12 7.5V12l3 2M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z",
   more: "M12 13a1 1 0 1 0 0-2 1 1 0 0 0 0 2zM19 13a1 1 0 1 0 0-2 1 1 0 0 0 0 2zM5 13a1 1 0 1 0 0-2 1 1 0 0 0 0 2z",
   auto: "M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM12 2v20M12 7h7M12 12h10M12 17h7",
   wand: "M15 4V2M15 16v-2M8 9h2M20 9h2M17.8 11.8 19 13M17.8 6.2 19 5M12.2 6.2 11 5M3 21l9-9",
@@ -96,6 +98,7 @@ export function toast(message, type = "", { persist = false, action = null } = {
   if (!host) { host = el("div", { id: "toasts" }); document.body.append(host); }
   const node = el("div", { class: `toast ${type}`, role: "status" }, message,
     action ? el("button", { class: "toast-act", type: "button", onClick: () => { dismiss(); action.onClick(); } }, action.label) : null);
+  if (action && withAction) { withAction.dismiss(); withAction.node.remove(); }          // one way back at a time
   host.append(node);
   let timer = null, gone = false;
   const dismiss = () => {
@@ -105,7 +108,7 @@ export function toast(message, type = "", { persist = false, action = null } = {
   };
   const arm = () => { timer = setTimeout(dismiss, action ? 7000 : 2600); };
   if (!persist) arm();
-  return {
+  const handle = {
     node,
     update(msg, ty = "", { persist: keep = false } = {}) {
       if (gone) return this;
@@ -117,7 +120,10 @@ export function toast(message, type = "", { persist = false, action = null } = {
     },
     dismiss,
   };
+  if (action) withAction = handle;
+  return handle;
 }
+let withAction = null;
 
 /* ---- Overlay-based modal / drawer -------------------------------------- */
 function overlayHost() {
@@ -368,6 +374,10 @@ export function toolbar(left, ...actions) {
 export const field = (label, node, hint) => el("div", { class: "field" }, el("label", {}, label), node, hint ? el("p", { class: "hint" }, hint) : null);
 
 // Removal is immediate everywhere, with a way back.
-export function undoToast(message, undo) {
-  return toast(message, "", { action: { label: t("undo"), onClick: undo } });
+// `undoing.on` tells the history of changes that this is a way back, not a new change.
+// `at` is when such a message last appeared.
+export const undoing = { on: false, at: 0 };
+export function undoToast(message, undo, type = "") {
+  undoing.at = Date.now();
+  return toast(message, type, { action: { label: t("undo"), onClick: () => { undoing.on = true; try { undo(); } finally { undoing.on = false; } } } });
 }
