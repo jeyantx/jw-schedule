@@ -7,7 +7,7 @@ import { store, uid } from "../store.js";
 import { getLang, t, word } from "../i18n.js";
 import { el, icon, toast, modal, menu, toolbar, field, undoToast } from "../ui.js";
 import { S, monthName, monthRangeLabel, fmtDate, shortDate, monthDates, todayIso } from "../state.js";
-import { scheduleHtml, printPrefs, weeklyCardHtml, kindMeetingDays, sheetPrefs, contentLangFor, congLabel, displayName, monthStatus, isInfo, isOff, weekendRows } from "../features/boards.js";
+import { scheduleHtml, printPrefs, weeklyCardHtml, kindMeetingDays, sheetPrefs, contentLangFor, congLabel, displayName, monthStatus, isInfo, infoText, isOff, weekendRows } from "../features/boards.js";
 import { exportMenu } from "../features/pdf.js";
 import { cell, personPicker, textEditor, pastValues, dateBlock, saveRecord, removeRecord } from "./inline.js";
 import { statusText } from "./status.js";
@@ -98,7 +98,7 @@ export function renderWeekend() {
     const undo = put(line.date, expected.includes(line.date) ? { id: uid("wk"), date: line.date, off: true } : null);
     undoToast(`${L("கூட்டம் நீக்கப்பட்டது", "Meeting deleted")} · ${shortDate(line.date, lang)}`, undo);
   }
-  const withoutInfo = (rec) => { const r = { ...rec }; delete r.info; return Object.keys(r).length > 2 ? r : null; };
+  const withoutInfo = (rec) => { const r = { ...rec }; if (r.infoChair && !r.chairman) r.chairman = r.infoChair; delete r.info; delete r.infoChair; return Object.keys(r).length > 2 ? r : null; };
   function backToMeeting(line) {
     undoToast(`${t("saved")} · ${shortDate(line.date, lang)}`, put(line.date, withoutInfo(line.rec)));
   }
@@ -112,6 +112,8 @@ export function renderWeekend() {
     text.value = isInfo(cur) ? cur.info : "";
     const ideas = [word("weekend.regional", clang), word("weekend.circuit", clang), word("weekend.memorial", clang), word("weekend.overseer", clang), word("weekend.none", clang)];
     const kept = el("p", { class: "hint" });
+    let chair = (isInfo(cur) && cur.infoChair) || null;
+    const chairI = personPicker({ role: "weekend.chairman", date: dateI.value, current: chair, autofocus: false, onPick: (v) => { chair = v; } });
     const note = () => { const w = all.find((x) => x.date === dateI.value);
       kept.textContent = w && !isInfo(w) ? L("இந்தத் தேதியில் உள்ள விவரங்கள் மறைக்கப்படும், அழிக்கப்படாது.", "Details already filled for this date are hidden, not deleted.") : ""; };
     dateI.addEventListener("change", note); note();
@@ -119,7 +121,7 @@ export function renderWeekend() {
       title: L("தகவல் வாரம்", "Information week"),
       body: el("div", { class: "form" }, field(t("date"), dateI),
         el("div", { class: "field" }, el("label", {}, L("தகவல்", "Information")),
-          el("div", { class: "ideas" }, ideas.map((x) => el("button", { class: "btn btn-sm", type: "button", onClick: () => { text.value = text.value.trim() ? `${text.value.trimEnd()}\n${x}` : x; text.focus(); } }, x))), text, kept)),
+          el("div", { class: "ideas" }, ideas.map((x) => el("button", { class: "btn btn-sm", type: "button", onClick: () => { text.value = text.value.trim() ? `${text.value.trimEnd()}\n${x}` : x; text.focus(); } }, x))), text, kept), field(`${t("chairman")} (${L("தேவைப்பட்டால்", "if there is one")})`, chairI)),
       actions: [{ label: t("cancel") }, { label: t("save"), class: "btn-primary", onClick: (close) => {
         const d = dateI.value, v = text.value.trim();
         if (!d) { dateI.focus(); return toast(`${t("date")} — ${t("required")}`, "danger"); }
@@ -128,7 +130,8 @@ export function renderWeekend() {
         if (there && isInfo(there) && there !== cur) { dateI.focus(); return toast(t("dateTaken"), "danger"); }
         // moving an info week takes only its text along; the old date's details stay behind
         if (isInfo(cur) && cur.date !== d) put(cur.date, withoutInfo(cur));
-        put(d, { ...(there || { id: uid("wk"), date: d }), info: v });
+        const rec = { ...(there || { id: uid("wk"), date: d }), info: v }; if (chair) rec.infoChair = chair; else delete rec.infoChair;
+        put(d, rec);
         close(); goTo(d);
       } }],
     });
@@ -154,8 +157,8 @@ export function renderWeekend() {
       body.append(el("tr", { class: `info ${line.date < today ? "past" : ""} ${line.date === next ? "next" : ""}` },
         el("td", { class: "dcol" }, dateBlock(line.date, clang)),
         el("td", { class: "icol", colSpan: 5 }, canEdit
-          ? el("button", { class: "ecell ta", type: "button", dataset: { fk: keyOf(line, "info") }, onClick: () => openInfo(line.date) }, line.rec.info)
-          : el("div", { class: "ecell static ta" }, line.rec.info)),
+          ? el("button", { class: "ecell ta", type: "button", dataset: { fk: keyOf(line, "info") }, onClick: () => openInfo(line.date) }, infoText(line.rec, clang))
+          : el("div", { class: "ecell static ta" }, infoText(line.rec, clang))),
         el("td", { class: "acol" }, rowMenu(line))));
       return;
     }
@@ -185,7 +188,7 @@ export function renderWeekend() {
     const d = rec ? JSON.parse(JSON.stringify(rec)) : { id: uid("wk") };
     d.talk = d.talk || {}; d.wt = d.wt || {};
     const dateI = el("input", { class: "input", type: "date", value: d.date || presetDate || lines.find((l) => !l.rec)?.date || from });
-    const numI = el("input", { class: "input", type: "number", min: 1, value: d.talk.number || "" });
+    const numI = el("input", { class: "input", value: d.talk.number || "", placeholder: "45" });
     const themeI = el("input", { class: "input ta", value: d.talk.theme || "" });
     const congI = el("input", { class: "input ta", value: d.talk.speakerCong || "", placeholder: L("வெளியிலிருந்து வந்தால்", "If visiting") });
     congI.setAttribute("list", "wk-congs");
@@ -209,7 +212,7 @@ export function renderWeekend() {
           const date = dateI.value;
           if (!date) { dateI.focus(); return toast(`${t("date")} — ${t("required")}`, "danger"); }
           if (all.some((x) => x.id !== d.id && x.date === date)) { dateI.focus(); return toast(t("dateTaken"), "danger"); }
-          d.date = date; d.talk.theme = themeI.value.trim(); d.talk.number = numI.value ? parseInt(numI.value, 10) : null; d.talk.speakerCong = congI.value.trim();
+          d.date = date; d.talk.theme = themeI.value.trim(); d.talk.number = talkNo(numI.value); d.talk.speakerCong = congI.value.trim();
           put(date, d); close(); goTo(date);
         } },
       ].filter(Boolean),
@@ -217,8 +220,10 @@ export function renderWeekend() {
   }
 }
 
+// 45 for an ordinary talk, "S-123-27" for a special one.
+const talkNo = (v) => { const s = String(v || "").trim(); return !s ? null : /^\d+$/.test(s) ? parseInt(s, 10) : s; };
 // "45. Title" → { number, theme }; a title on its own leaves the number empty.
 export function parseTalk(text) {
-  const m = /^\s*(\d{1,3})\s*[.):-]\s*(.+)$/.exec(text || "");
-  return m ? { "talk.number": parseInt(m[1], 10), "talk.theme": m[2].trim() } : { "talk.number": null, "talk.theme": (text || "").trim() };
+  const m = /^\s*(\d{1,3}|S-\d+(?:-\d+)?)\s*[.):-]\s*(.+)$/i.exec(text || "");
+  return m ? { "talk.number": talkNo(m[1]), "talk.theme": m[2].trim() } : { "talk.number": null, "talk.theme": (text || "").trim() };
 }

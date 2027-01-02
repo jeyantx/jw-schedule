@@ -39,7 +39,8 @@ export function collectAssignments() {
   }
   // Weekend
   for (const w of store.get("weekend")) {
-    if (w.off || typeof w.info === "string") continue;   // no meeting held that day
+    if (!w.off && typeof w.info === "string") push(w.infoChair, w.date, "weekend", "weekend.chairman");
+    if (w.off || typeof w.info === "string") continue;   // no usual meeting that day
     push(w.chairman, w.date, "weekend", "weekend.chairman");
     if (w.talk) push(w.talk.speaker, w.date, "weekend", "weekend.talk");
     if (w.wt) { push(w.wt.conductor, w.date, "weekend", "weekend.wt.conductor", w.wt.reader); push(w.wt.reader, w.date, "weekend", "weekend.wt.reader", w.wt.conductor); }

@@ -10,7 +10,7 @@ import { isDiscussion } from "../features/ndPortions.js";
 import { el, icon, combo } from "../ui.js";
 import { S, monthKey, shortDate, weekdayName, monthDates, todayIso } from "../state.js";
 import { collectAssignments } from "../features/intelligence.js";
-import { displayName, pubLabel, kindFields, groupLabel, kindMeetingDays, monthStatus, isTopicOnly, isInfo, isOff } from "../features/boards.js";
+import { displayName, pubLabel, kindFields, groupLabel, kindMeetingDays, monthStatus, isTopicOnly, isInfo, infoText, isOff } from "../features/boards.js";
 import { SCHEDULES, tile, kindColor } from "../features/kinds.js";
 
 // Cleaning records key their date on `weekOf`; everything else on `date`.
@@ -169,7 +169,7 @@ export function renderDashboard() {
   }
 
   function weekendLines(w) {
-    if (isInfo(w)) return [["", w.info, "info"]];
+    if (isInfo(w)) return [["", infoText(w, clang), "info"]];
     const talk = w.talk || {}, wt = w.wt || {};
     return [
       [word("weekend.talk", clang), talk.theme],

@@ -227,7 +227,7 @@ function cardsHtml(kind, records, { congName, month, landscape, one = false }) {
     rows = rows.filter((_, i) => keep[i]); cells = [cells[0].filter((_, i) => keep[i])];
   }
   // more than one month (weekend): a page for each, headed with its own month
-  const cards = recs.map((r, i) => ({ date: one ? fullDate(r[dateKey(kind)], clang) : dateObj(r[dateKey(kind)], clang), info: isInfo(r) ? r.info : null, cells: cells[i] }));
+  const cards = recs.map((r, i) => ({ date: one ? fullDate(r[dateKey(kind)], clang) : dateObj(r[dateKey(kind)], clang), info: isInfo(r) ? infoText(r, clang) : null, cells: cells[i] }));
   const months = [...new Set(cards.map((c) => c.date.iso.slice(0, 7)))];
   const pages = months.length > 1 ? months.map((m) => ({ month: monthName(new Date(`${m}-01T00:00:00`), clang), cards: cards.filter((c) => c.date.iso.startsWith(m)) })) : undefined;
   return renderCards({
@@ -305,7 +305,7 @@ export function weekendBoardHtml(records, { congName, month, notes, landscape = 
       { key: "cond", icon: "book", label: W("weekend.watchtower"), width: personW },
       { key: "reader", icon: "reader", label: W("weekend.reader"), width: personW },
     ],
-    rows: recs.filter((w) => !isOff(w)).map((w) => isInfo(w) ? { date: dateObj(w.date, clang), span: w.info } : ({ date: dateObj(w.date, clang), cells: {
+    rows: recs.filter((w) => !isOff(w)).map((w) => isInfo(w) ? { date: dateObj(w.date, clang), span: infoText(w, clang) } : ({ date: dateObj(w.date, clang), cells: {
       chair: displayName(w.chairman, undefined, clang),
       talk: { no: w.talk?.number ?? null, text: w.talk?.theme || "" },
       speaker: { text: displayName(w.talk?.speaker, undefined, clang), hint: w.talk?.speakerCong || "" },
@@ -321,7 +321,9 @@ export const weeklyCardHtml = (kind, rec) => cardsHtml(kind, [rec], { congName: 
 // ---- weekend rows that are not an ordinary meeting ---------------------------
 // { id, date, info: "Regional convention…" } → a week that only carries a text
 // { id, date, off: true }                    → that date's meeting was deleted
-// Names filled in before a week became an info week stay on the record, unused.
+// Names filled in before a week became an info week stay on the record, unused; a
+// chairman for the special programme itself is `infoChair`, shown under the text.
+export const infoText = (w, lng = getContentLang()) => (w.infoChair ? `${w.info}\n${word("weekend.chairman", lng)}: ${displayName(w.infoChair, undefined, lng)}` : w.info);
 export const isInfo = (w) => !!w && typeof w.info === "string";
 export const isOff = (w) => !!w && w.off === true;
 export const weekendRows = (list = store.get("weekend")) => (list || []).filter((w) => !isOff(w));

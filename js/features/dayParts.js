@@ -26,7 +26,7 @@ const weekendParts = (w, lang) => [["chairman", "weekend.chairman", w.chairman],
 //   ok       parts = [{ key, id, main, label }], id null while nobody is chosen
 //   empty    not one name for that date yet           hidden  not allowed to see it
 //   moved    that week's midweek meeting is on `date`  none   no meeting that day
-//   info     only a text that day (`text`), such as a convention
+//   info     only a text that day (`text`), such as a convention, perhaps with a chairman
 // `kind` is the schedule asking, which is left out itself.
 export function dayMeetings(kind, date, lang) {
   if (!date) return [];
@@ -44,7 +44,7 @@ export function dayMeetings(kind, date, lang) {
     out.push(!store.canReadKind("weekend") ? { kind: "weekend", state: "hidden", parts: [] }
       : !rec ? { kind: "weekend", state: "empty", parts: [] }
       : isOff(rec) ? { kind: "weekend", state: "none", parts: [] }
-      : isInfo(rec) ? { kind: "weekend", state: "info", text: rec.info, parts: [] } : { kind: "weekend", state: "ok", parts: weekendParts(rec, lang) });
+      : isInfo(rec) ? { kind: "weekend", state: "info", text: rec.info, parts: rec.infoChair ? weekendParts({ chairman: rec.infoChair }, lang).slice(0, 1) : [] } : { kind: "weekend", state: "ok", parts: weekendParts(rec, lang) });
   }
   for (const m of out) if (m.state === "ok" && !m.parts.some((p) => p.id)) Object.assign(m, { state: "empty", parts: [] });
   // the other duty of the same meeting

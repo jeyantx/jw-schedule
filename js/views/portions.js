@@ -36,7 +36,11 @@ const MONTHS_TA = ["ஜன", "பிப்", "மார்", "ஏப்", "ம�
 // ND chips are included, so they show in the grid AND in the Count column
 // (matching the tracking sheet). They are deliberately NOT fed to
 // intelligence.js, so the suggestion ranking still treats the person as due.
-export function portionMatrix(year, clm = store.get("clm")) {
+//
+// `notes` are entries of which only the month is known (meta.portionNotes =
+// [{ id, ym: "2026-01", code, role?, vol? }]), as in the congregation's own sheet.
+export const portionNotes = () => (store.get("meta") || {}).portionNotes || [];
+export function portionMatrix(year, clm = store.get("clm"), notes = portionNotes()) {
   const cells = {};
   const add = (pubId, mi, chip) => {
     if (!pubId) return;
@@ -60,6 +64,7 @@ export function portionMatrix(year, clm = store.get("clm")) {
     (secs.treasures || []).forEach((p, i) => visit("treasures", i, p));
     (secs.apply || []).forEach((p, i) => visit("apply", i, p));
   }
+  for (const n of notes) if (n.ym.startsWith(`${year}-`)) add(n.id, Number(n.ym.slice(5)) - 1, { code: n.code, role: n.role || "m", vol: !!n.vol, nd: n.code === ND_CODE, note: n });
   return cells;
 }
 
@@ -150,11 +155,13 @@ export function renderPortions() {
       el("div", { class: "empty" }, icon("checklist", 34), el("p", {}, L("தரவு இல்லை", "No data"))))));
   }
 
+  const noWeek = L("எந்த வாரம் என்று தெரியாது", "week not known");
+  function setNotes(next) { store.set("meta", { ...(store.get("meta") || {}), portionNotes: next }); toast(t("saved"), "ok"); }
   function codeChip(chip) {
     const { code, role, vol, nd, of } = chip;
     const what = role === "a" ? t("assistant") : t("assignee");
     const title = [nd ? `${t("notDone")}${of && of !== ND_CODE ? ` · ${of}` : ""}` : code, what,
-                   vol ? t("volunteer") : null].filter(Boolean).join(" · ");
+                   vol ? t("volunteer") : null, chip.note ? noWeek : null].filter(Boolean).join(" · ");
     return el("span", { class: `pcode pcode-${code} ${vol ? "pcode-vol" : ""}`, title },
       code, role === "a" ? el("sub", {}, "a") : null, vol ? el("sup", {}, "V") : null);
   }
@@ -186,8 +193,10 @@ export function renderPortions() {
       chips.forEach((c) => {
         const label = el("span", { class: "row", style: { gap: "8px", alignItems: "center" } },
           codeChip(c), el("span", { class: "muted", style: { fontSize: "var(--fs-sm)" } },
-            `${shortDate(c.date, lang)} · ${c.secKey === "treasures" ? t("bibleReading") : `#${c.idx + 4}`} · ${c.slot === "assistant" ? t("assistant") : t("assignee")}`));
-        const act = c.nd
+            c.note ? noWeek : `${shortDate(c.date, lang)} · ${c.secKey === "treasures" ? t("bibleReading") : `#${c.idx + 4}`} · ${c.slot === "assistant" ? t("assistant") : t("assignee")}`));
+        const act = c.note
+          ? (store.canEditKind("meta") ? el("button", { class: "btn btn-sm", onClick: () => { setNotes(portionNotes().filter((n) => n !== c.note)); reopen(p, mi); } }, icon("x", 14), L("நீக்கு", "Remove")) : null)
+          : c.nd
           ? el("button", { class: "btn btn-sm", onClick: () => {
               if (editPart(c, (part) => removeNd(part, p.id, c.slot))) { toast(t("saved"), "ok"); reopen(p, mi); } } },
               icon("x", 14), t("removeNd"))
@@ -208,16 +217,18 @@ export function renderPortions() {
 
     // add an ND against any student slot in the month
     const slots = monthStudentParts(year, mi).filter((s) => s.holder !== p.id);
-    if (slots.length) {
+    const loose = store.canEditKind("meta");       // an ND whose week nobody remembers
+    if (slots.length || loose) {
       const sel = el("select", { class: "select" },
         ...slots.map((s, i) => el("option", { value: String(i) },
-          `${shortDate(s.date, lang)} · ${s.secKey === "treasures" ? t("bibleReading") : `#${s.no}`} ${s.code} · ${s.slot === "assistant" ? t("assistant") : t("assignee")}`)));
+          `${shortDate(s.date, lang)} · ${s.secKey === "treasures" ? t("bibleReading") : `#${s.no}`} ${s.code} · ${s.slot === "assistant" ? t("assistant") : t("assignee")}`)), loose ? el("option", { value: "-" }, noWeek) : null);
       const volChk = el("input", { type: "checkbox" });
       body.append(el("div", { class: "field" },
         el("label", {}, t("addNd")),
         sel,
         el("label", { class: "check" }, volChk, t("wasVolunteer")),
         el("button", { class: "btn btn-primary btn-sm", style: { marginTop: "8px" }, onClick: () => {
+          if (sel.value === "-") { setNotes([...portionNotes(), { id: p.id, ym: `${year}-${String(mi + 1).padStart(2, "0")}`, code: ND_CODE, ...(volChk.checked ? { vol: true } : {}) }]); return reopen(p, mi); }
           const s = slots[+sel.value];
           if (s && editPart(s, (part) => addNd(part, s.slot, p.id, { vol: volChk.checked }))) {
             toast(t("saved"), "ok"); reopen(p, mi);

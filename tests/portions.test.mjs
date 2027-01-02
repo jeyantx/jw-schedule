@@ -112,3 +112,10 @@ test("monthStudentParts: every student slot in the month, with its holder", () =
 test("monthStudentParts: other months are excluded", () => {
   assert.deepEqual(monthStudentParts(2026, 0, ndClm), []);
 });
+
+test("entries of which only the month is known count like the others", () => {
+  const notes = [{ id: "p4", ym: "2026-07", code: "ND" }, { id: "p9", ym: "2026-10", code: "SC", role: "a" }, { id: "p4", ym: "2025-07", code: "ND" }];
+  const m = portionMatrix(2026, clm, notes);
+  assert.deepEqual(m.p4[6].map((c) => c.code), ["SC", "ND"]); assert.equal(m.p4[6][1].nd, true); assert.equal(m.p4[6][1].note, notes[0]);
+  assert.deepEqual([m.p9[9][0].code, m.p9[9][0].role, m.p9[9][0].nd], ["SC", "a", false]);
+});

@@ -33,15 +33,15 @@ export function partsList(meetings, { clang, picked = new Set(), links = true })
     none: L(`${t(m.kind)}: அன்று கூட்டம் இல்லை.`, `${t(m.kind)}: no meeting that day.`), moved: `${t(m.kind)}: ${L("அந்த வாரம்", "that week it is on")} ${m.date ? shortDate(m.date, lang) : ""}`, info: m.text }[m.state],
     links && ["empty", "moved"].includes(m.state) ? [" ", el("button", { class: "link", type: "button", onClick: () => S.go(m.kind) }, L("அங்கே செல்", "Open it"))] : null);
   return meetings.map((m, i) => {
-    if (m.state !== "ok") return note(m);
     const { main, short } = partLines(m, sis);
+    if (m.state !== "ok") return [note(m), main.map(line)];
     return [i ? el("div", { class: "bp-sub" }, t(m.kind)) : null, [...main, ...short].map(line)];
   });
 }
 
 // Smaller screens: one line that opens the list.
 export function partsFold(meetings, { clang, picked, open, onToggle }) {
-  const n = busyCount(meetings), unknown = meetings.every((m) => m.state !== "ok");
+  const n = busyCount(meetings), unknown = meetings.every((m) => m.state !== "ok" && !m.parts.length);
   return el("div", { class: "bp-fold" },
     el("button", { type: "button", "aria-expanded": String(open), onClick: onToggle }, el("span", {}, say()("இந்தக் கூட்டத்தில் பகுதி உள்ளவர்கள்", "Busy at this meeting")), el("b", {}, unknown ? "—" : n), icon("chevronDown", 16)),
     open ? el("div", {}, partsList(meetings, { clang, picked })) : null);
