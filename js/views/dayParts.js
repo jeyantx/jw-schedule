@@ -57,9 +57,9 @@ export function missing(days) {
   }).filter((x) => x.dates.length);
 }
 export function missingNote({ kind, dates, all }) {
-  const L = say(), lang = getLang(), go = () => S.go(kind);
+  const L = say(), lang = getLang(), go = () => S.go(kind), day = weekdayName(dates[0], lang);
   if (all) return el("div", { class: "bp-first" }, tile(kind, 28), el("p", {}, el("b", {}, L(`முதலில் ${t(kind)} பக்கத்தை நிரப்புங்கள்.`, `Fill the ${t(kind)} first.`)), " ",
-    L("இந்த மாதத்திற்கு இன்னும் பெயர்கள் இல்லை, அதனால் யாருக்குப் பகுதி உள்ளது என்று தெரியாது.", "It has no names for these dates yet, so the app can't tell who is busy.")), el("button", { class: "btn", type: "button", onClick: go }, L("அங்கே செல்", `Open ${t(kind)}`)));
+    L(`இந்த மாதத்திற்கு இன்னும் பெயர்கள் இல்லை, அதனால் ${day} அன்று யாருக்குப் பகுதி உள்ளது என்று தெரியாது.`, `It has no names for this month yet, so the app can't tell who is busy on ${day}s.`)), el("button", { class: "btn", type: "button", onClick: go }, L("அங்கே செல்", `Open ${t(kind)}`)));
   const list = dates.map((d) => shortDate(d, lang)), said = list.length > 1 ? `${list.slice(0, -1).join(", ")} ${L("மற்றும்", "and")} ${list.at(-1)}` : list[0];
   return el("p", { class: "bp-foot" }, tile(kind, 20), el("span", {}, L(`${said}: ${t(kind)} பக்கத்தில் இன்னும் பெயர்கள் இல்லை, அதனால் சரிபார்க்க முடியாது. `, `${said} can't be checked: the ${t(kind)} has no names yet. `), el("button", { class: "link", type: "button", onClick: go }, L("நிரப்பு", "Fill them in"))));
 }
