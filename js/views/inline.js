@@ -15,23 +15,24 @@ const keepTitle = (s) => String(s).replace(/^(Br|Sr)\. /, "$1.\u00a0");
 
 // A table cell that turns into its editor when clicked. `key` lets the shell put
 // keyboard focus back on the same cell after the screen re-renders.
-export function cell({ key, label, text, sub, canEdit, flag, editor }) {
+// `clash` says, in words under the name, why a flagged name needs a second look.
+export function cell({ key, label, text, sub, clash, canEdit, flag, editor }) {
   const show = [text ? el("span", { class: "ta" }, keepTitle(text)) : el("span", { class: "void" }, canEdit ? icon("plus", 14) : "—"),
-    sub ? el("span", { class: "sub ta" }, sub) : null];
+    sub ? el("span", { class: "sub ta" }, sub) : null, clash ? el("span", { class: `sub ta ${flag ? "clash" : ""}` }, clash) : null];
   if (!canEdit) return el("div", { class: "ecell static" }, show);
   const host = el("div", { class: "ehost" });
   const btn = el("button", { class: `ecell ${flag ? "flag" : ""}`, type: "button", title: flag || null, dataset: { fk: key },
-    "aria-label": `${label}: ${text || t("unassigned")}`, onClick: () => open() }, show);
+    "aria-label": `${label}: ${text || t("unassigned")}${clash ? ` (${clash})` : ""}`, onClick: () => open() }, show);
   const restore = () => host.replaceChildren(btn);
   const open = () => { S.focusKey = key; host.replaceChildren(editor(() => { restore(); })); };
   restore();
   return host;
 }
 
-export function personPicker({ role, date, current, gender = null, allowFree = false, placeholder, onPick, onCancel, autofocus = true, freeOnBlur = false }) {
+export function personPicker({ role, date, current, gender = null, taken = null, allowFree = false, placeholder, onPick, onCancel, autofocus = true, freeOnBlur = false }) {
   const lang = getLang();
   return combo({
-    options: pickOptions(role, { date, current, gender, label: (p) => pubLabel(p, lang), busyLabel: t, dateLabel: (d) => shortDate(d, lang),
+    options: pickOptions(role, { date, current, gender, taken, label: (p) => pubLabel(p, lang), busyLabel: t, dateLabel: (d) => shortDate(d, lang),
       text: { unmarked: t("notMarked"), exempt: t("exempt"), never: t("neverYet") } }),
     value: current || null, placeholder: placeholder || t("assign"), allowFree, freeOnBlur, autofocus, onCancel,
     onSelect: (v) => { if (onCancel && v === current) return onCancel(); onPick(v); },

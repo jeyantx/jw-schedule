@@ -13,6 +13,8 @@ import { exportMenu } from "../features/pdf.js";
 import { cell, personPicker, groupPicker, textEditor, pastValues, dateBlock, saveRecord, removeRecord } from "./inline.js";
 import { statusText } from "./status.js";
 import { editAvParts } from "./avParts.js";
+import { dayMeetings, busyPeople } from "../features/dayParts.js";
+import { dayStrip, showsDayParts, setDayParts } from "./dayParts.js";
 
 export function makeRoster(kind) {
   return function renderRoster() {
@@ -25,6 +27,12 @@ export function makeRoster(kind) {
     const fields = kindFields(kind, undefined, clang); // table columns → this schedule's content language
     const columns = fieldParts(fields);   // a part with several brothers is one column
     const all = store.get(kind);
+    // these serve at a meeting where the same people may have a part
+    const atMeeting = canEdit && (kind === "av" || kind === "attendant"), strip = atMeeting && showsDayParts();
+    const gender = kind === "av" ? "brother" : null;
+    const people = (lng) => kindFields(kind, undefined, lng).filter((f) => f.type === "person");
+    // who is taken on a date, for the list of the place `f`; `rec` is as it stands now
+    const takenFor = (date, rec, f) => (atMeeting ? busyPeople(dayMeetings(kind, date, lang), people(lang).filter((o) => o.key !== f.key).map((o) => ({ id: rec[o.key], label: o.label }))) : null);
 
     const rows = all.filter((r) => inMonth(r[dateField])).sort((a, b) => a[dateField].localeCompare(b[dateField]));
     const expected = [...new Set(kindMeetingDays(kind).flatMap((wd) => monthDates(wd)))].sort();
@@ -33,6 +41,7 @@ export function makeRoster(kind) {
       ...rows.map((r) => ({ date: r[dateField], rec: r })),
       ...expected.filter((d) => !rows.some((r) => r[dateField] === d)).map((d) => ({ date: d, rec: null })),
     ].sort((a, b) => a.date.localeCompare(b.date));
+    if (atMeeting) for (const l of lines) { l.meetings = dayMeetings(kind, l.date, clang); l.busy = busyPeople(l.meetings); }
     const today = todayIso(), next = lines.find((l) => l.date >= today)?.date;
 
     const write = (line, patch) => saveRecord(kind, { ...(line.rec || { id: uid(kind[0]), [dateField]: line.date }), ...patch });
@@ -47,9 +56,11 @@ export function makeRoster(kind) {
       }
       if (f.type === "person") {
         // the same person twice on one date is nearly always a slip
-        const twice = v && fields.some((o) => o.key !== f.key && o.type === "person" && r[o.key] === v);
-        return cell({ ...base, text: personText(v), flag: twice && L("இதே தேதியில் இரண்டு முறை", "Twice on the same date"),
-          editor: (back) => personPicker({ role: f.role, gender: kind === "av" ? "brother" : null, date: line.date, current: v || null, onPick: (id) => write(line, { [f.key]: id }), onCancel: back }) });
+        const twice = v && fields.some((o) => o.key !== f.key && o.type === "person" && r[o.key] === v), busy = v && line.busy?.get(v);
+        const slip = twice && L("இதே தேதியில் இரண்டு முறை", "Twice on the same date"), part = busy && busy.labels.join(", ");
+        return cell({ ...base, text: personText(v), clash: atMeeting && [slip, part].filter(Boolean).join(" · "),
+          flag: [slip, busy?.main && `${L("அதே கூட்டத்தில்", "At the same meeting")}: ${part}`].filter(Boolean).join(" · "),
+          editor: (back) => personPicker({ role: f.role, gender, taken: takenFor(line.date, r, f), date: line.date, current: v || null, onPick: (id) => write(line, { [f.key]: id }), onCancel: back }) });
       }
       if (f.type === "group") {
         const g = groups.find((x) => x.id === v);
@@ -71,14 +82,18 @@ export function makeRoster(kind) {
       return canEdit || line.rec ? btn : null;
     }
 
+    const hasStrip = (line) => strip && line.meetings.length > 0;
     const table = el("div", { class: "board" }, el("table", { class: `ruled k-${kind}` },
-      el("thead", {}, el("tr", {}, el("th", { class: "dcol" }, clang === "ta" ? "தேதி" : "Date"), columns.map((c) => el("th", {}, c.label)), el("th", { class: "acol" }))),
-      el("tbody", {}, lines.map((line) => el("tr", { class: `${line.date < today ? "past" : ""} ${line.date === next ? "next" : ""}` },
-        el("td", { class: "dcol" }, dateBlock(line.date, clang)),
+      el("thead", {}, el("tr", {}, el("th", { class: "dcol" }, clang === "ta" ? "தேதி" : "Date"), columns.map((c) => el("th", atMeeting ? { style: { width: `${100 / columns.length}%` } } : {}, c.label)), el("th", { class: "acol" }))),
+      el("tbody", {}, lines.map((line) => [el("tr", { class: `${line.date < today ? "past" : ""} ${line.date === next ? "next" : ""} ${hasStrip(line) ? "with-dp" : ""}` },
+        el("td", { class: "dcol", rowSpan: hasStrip(line) ? 2 : 1 }, dateBlock(line.date, clang)),
         columns.map((c) => el("td", { dataset: { label: c.label } }, c.fields.length > 1 ? el("div", { class: "stack" }, c.fields.map((f) => fieldCell(line, f))) : fieldCell(line, c.fields[0]))),
-        el("td", { class: "acol" }, rowMenu(line)))))));
+        el("td", { class: "acol" }, rowMenu(line))),
+        hasStrip(line) ? el("tr", { class: `dprow ${line.date < today ? "past" : ""}` }, el("td", { colSpan: columns.length + 1 }, dayStrip(line.meetings, { clang, picked: new Set(people(clang).map((f) => line.rec?.[f.key]).filter(Boolean)) }))) : null]))));
 
     const bar = toolbar(statusText(monthStatus(kind, expected, rows), lang),
+      atMeeting ? el("button", { class: "btn toggle", type: "button", "aria-pressed": String(strip), title: L("ஒவ்வொரு கூட்டத்திலும் யாருக்கு எந்தப் பகுதி என்று காட்டு", "Show who has which part at each meeting"),
+        onClick: () => { setDayParts(!strip); S.refresh(); } }, icon("users", 16), L("யாருக்கு என்ன பகுதி", "Who has a part")) : null,
       kind === "av" && store.canEditKind("meta") ? el("button", { class: "btn", type: "button", onClick: editAvParts }, icon("pencil", 16), L("வேலைகள்", "Parts")) : null,
       canEdit ? el("button", { class: "btn", type: "button", onClick: () => openEditor(null) }, icon("plus", 16), t("addDate")) : el("span", { class: "tag" }, t("viewOnlyNote")),
       rows.length ? el("button", { class: "btn btn-primary", type: "button", onClick: shareMonth }, icon("share", 16), L("ஏற்றுமதி", "Export")) : null);
@@ -112,15 +127,20 @@ export function makeRoster(kind) {
       const open = lines.find((l) => !l.rec)?.date;
       const dateI = el("input", { class: "input", type: "date", value: draft[dateField] || presetDate || open || `${S.month.getFullYear()}-${String(S.month.getMonth() + 1).padStart(2, "0")}-01` });
       // the form is app chrome → its labels follow the app language
-      const controls = kindFields(kind, undefined, lang).map((f) => {
-        let node;
-        if (f.type === "text") node = el("input", { class: "input ta", value: draft[f.key] || "", onInput: (e) => { draft[f.key] = e.target.value.trim(); } });
-        else if (f.type === "check") return el("label", { class: "check" }, el("input", { type: "checkbox", checked: !!draft[f.key], onChange: (e) => { draft[f.key] = e.target.checked; } }), f.label);
-        else if (f.type === "group") node = el("select", { class: "select", onChange: (e) => { draft[f.key] = e.target.value || null; } },
-          el("option", { value: "" }, "—"), groups.map((g) => el("option", { value: g.id, selected: draft[f.key] === g.id }, groupLabel(g, lang))));
-        else node = personPicker({ role: f.role, gender: kind === "av" ? "brother" : null, date: dateI.value, current: draft[f.key] || null, autofocus: false, onPick: (v) => { draft[f.key] = v; } });
-        return field(f.label, node);
-      });
+      const controls = el("div", { class: "form" });
+      const drawControls = () => controls.replaceChildren(
+        ...(atMeeting ? [dayStrip(dayMeetings(kind, dateI.value, lang), { clang: lang, links: false })] : []),
+        ...kindFields(kind, undefined, lang).map((f) => {
+          let node;
+          if (f.type === "text") node = el("input", { class: "input ta", value: draft[f.key] || "", onInput: (e) => { draft[f.key] = e.target.value.trim(); } });
+          else if (f.type === "check") return el("label", { class: "check" }, el("input", { type: "checkbox", checked: !!draft[f.key], onChange: (e) => { draft[f.key] = e.target.checked; } }), f.label);
+          else if (f.type === "group") node = el("select", { class: "select", onChange: (e) => { draft[f.key] = e.target.value || null; } },
+            el("option", { value: "" }, "—"), groups.map((g) => el("option", { value: g.id, selected: draft[f.key] === g.id }, groupLabel(g, lang))));
+          else node = personPicker({ role: f.role, gender, taken: takenFor(dateI.value, draft, f), date: dateI.value, current: draft[f.key] || null, autofocus: false, onPick: (v) => { draft[f.key] = v; } });
+          return field(f.label, node);
+        }));
+      drawControls();
+      if (atMeeting) dateI.addEventListener("change", drawControls);   // another day, other people busy
       modal({
         title: rec ? `${t(kind)} · ${shortDate(rec[dateField], lang)}` : `${t(kind)} — ${t("add")}`,
         body: el("div", { class: "form" }, field(t("date"), dateI), controls),

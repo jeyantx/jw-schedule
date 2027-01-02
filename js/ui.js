@@ -260,7 +260,7 @@ export function menu(anchor, items) {
 }
 
 /* ---- Searchable combobox (assignee picker) ----------------------------- */
-// options: [{value, label, meta, alt, extra}]. `alt` is also searched (the name in
+// options: [{value, label, meta, warn, alt, extra}]. `warn` colours the meta; `alt` is also searched (the name in
 // the other language); `extra` options only appear once the user types, or when
 // there is nothing else to offer. Emits onSelect(value|null). `allowFree`
 // lets the user type an arbitrary value (e.g. visiting speaker names).
@@ -287,7 +287,7 @@ export function combo({ options, value, placeholder = "", allowFree = false, fre
     if (value && !ql) menu.append(el("div", { class: "combo-opt clear", onmousedown: (e) => { e.preventDefault(); pick(null); } }, icon("x", 14), clearLabel || t("clear")));
     filtered.slice(0, 80).forEach((o, i) => {
       menu.append(el("div", { class: `combo-opt ${o.value === value ? "cur" : ""}`, dataset: { i }, onmousedown: (e) => { e.preventDefault(); pick(o.value); } },
-        el("span", {}, o.label), o.meta ? el("span", { class: "g", title: `${t("lastAssigned")} · ${t("count")}` }, o.meta) : null));
+        el("span", {}, o.label), o.meta ? el("span", { class: `g ${o.warn ? "warn" : ""}`, title: o.warn ? null : `${t("lastAssigned")} · ${t("count")}` }, o.meta) : null));
     });
     const free = q.trim();
     if (allowFree && free && !options.some((o) => o.label === free)) menu.append(el("div", { class: "combo-opt", onmousedown: (e) => { e.preventDefault(); pick(free); } },
