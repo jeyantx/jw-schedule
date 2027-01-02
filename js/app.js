@@ -314,7 +314,7 @@ function dressShell(name) {
   const name2 = els.sidebar.querySelector(".side-name b"); if (name2) name2.textContent = congLabel(getLang());
 }
 
-const SCROLLERS = ".content, .clm-scroll, .tbl-wrap, .map-scroll"; // app scroll regions
+const SCROLLERS = ".content, .clm-scroll, .tbl-wrap, .map-scroll, .board"; // app scroll regions
 let lastView = null;
 function renderView(name) {
   if (!(name in ROUTES)) name = "dashboard";

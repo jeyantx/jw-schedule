@@ -23,7 +23,7 @@ const states = (kind, date) => dayMeetings(kind, date, "en").map((m) => `${m.kin
 
 test("a midweek date: everyone with a part, the long ones marked as such", () => {
   const [m] = dayMeetings("av", WED, "en"), busy = busyPeople([m]);
-  assert.deepEqual(busy.get("a"), { main: true, labels: ["Chairman", "Closing prayer"] });
+  assert.deepEqual(busy.get("a"), { main: true, labels: ["Chairman", "Closing prayer"], top: "Chairman" });
   assert.equal(busy.get("f").labels[0], "Bible Study Conductor");
   assert.equal(busy.get("g").main, true);
   assert.equal(busy.get("b").main, false);   // only a prayer
@@ -48,6 +48,7 @@ test("says so when it can't know: empty, no meeting, moved, convention, no acces
   store.docs.weekend = [{ id: "k", date: SUN, info: "Regional convention", chairman: "a" }];
   const [w] = dayMeetings("av", SUN, "en"); assert.equal(w.text, "Regional convention"); assert.equal(busyPeople([w]).size, 0);
   store.docs.weekend = [{ id: "k", date: SUN, off: true }]; assert.equal(states("av", SUN)[0], "weekend:none");
+  store.docs.weekend = [{ id: "k", date: SUN, talk: { theme: "Only a title" } }]; assert.equal(states("av", SUN)[0], "weekend:empty");
   store.canReadKind = (k) => k === "av"; assert.deepEqual(states("av", SUN), ["weekend:hidden"]);
 });
 
@@ -69,4 +70,8 @@ test("name list: free people first, then short parts, then the rest, each with t
   // the part is named for someone who isn't marked as an attendant too
   const att = pickOptions("attendant.attendant", { date: WED, taken, label: (p) => p.name, text: { unmarked: "not marked" } });
   assert.equal(att.find((o) => o.value === "a").meta, "Chairman, Closing prayer"); assert.equal(att.at(-1).warn, true); assert.equal(att[0].meta, "not marked");
+});
+
+test("a short part never hides the long one: the chairman who also opens with prayer", () => {
+  store.docs.clm[0].openingPrayer = "c"; assert.equal(busyPeople(dayMeetings("av", WED, "en")).get("c").top, "Treasures Talk");
 });

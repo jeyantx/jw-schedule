@@ -24,7 +24,7 @@ const weekendParts = (w, lang) => [["chairman", "weekend.chairman", w.chairman],
 
 // The meetings of a date, as [{ kind, state, parts, text?, date? }]. state:
 //   ok       parts = [{ key, id, main, label }], id null while nobody is chosen
-//   empty    nothing saved for that date yet          hidden  not allowed to see it
+//   empty    not one name for that date yet           hidden  not allowed to see it
 //   moved    that week's midweek meeting is on `date`  none   no meeting that day
 //   info     only a text that day (`text`), such as a convention
 // `kind` is the schedule asking, which is left out itself.
@@ -46,6 +46,7 @@ export function dayMeetings(kind, date, lang) {
       : isOff(rec) ? { kind: "weekend", state: "none", parts: [] }
       : isInfo(rec) ? { kind: "weekend", state: "info", text: rec.info, parts: [] } : { kind: "weekend", state: "ok", parts: weekendParts(rec, lang) });
   }
+  for (const m of out) if (m.state === "ok" && !m.parts.some((p) => p.id)) Object.assign(m, { state: "empty", parts: [] });
   // the other duty of the same meeting
   const other = kind === "av" ? "attendant" : "av", duty = store.get(other).find((r) => r.date === date);
   if (duty && store.canReadKind(other)) {
@@ -55,11 +56,12 @@ export function dayMeetings(kind, date, lang) {
   return out;
 }
 
-// Who is busy: id → { main, labels }, from those meetings and (for the name lists)
+// Who is busy: id → { main, labels, top } (`top`: the one to name when there is room
+// for one), from those meetings and (for the name lists)
 // from the other places of the same record: `rest` = [{ id, label }].
 export function busyPeople(meetings, rest = []) {
   const by = new Map();
-  const add = (id, label, main) => { const b = by.get(id) || { main: false, labels: [] }; if (!b.labels.includes(label)) b.labels.push(label); b.main = b.main || main; by.set(id, b); };
+  const add = (id, label, main) => { const b = by.get(id) || { main: false, labels: [] }; if (!b.labels.includes(label)) b.labels.push(label); if (!b.top || (main && !b.main)) b.top = label; b.main = b.main || main; by.set(id, b); };
   for (const m of meetings) for (const p of m.parts) if (p.id) add(p.id, p.label, p.main);
   for (const r of rest) if (r.id) add(r.id, r.label, true);
   return by;

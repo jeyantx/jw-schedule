@@ -103,9 +103,9 @@ export function pickOptions(role, { date = null, current = null, gender = null, 
   return store.get("publishers")
     .filter((p) => p.id === current || (p.active !== false && (!gender || p.gender === gender || (!p.gender && gender === "brother"))))
     .map((p) => ({ p, r: rank(p), b: load(p) }))
-    .sort((a, b) => a.r - b.r || a.b - b.b || (a.r ? 0 : (last[a.p.id] || "").localeCompare(last[b.p.id] || "")) || label(a.p).localeCompare(label(b.p)))
+    .sort((a, b) => (a.b > 0) - (b.b > 0) || a.r - b.r || a.b - b.b || (a.r ? 0 : (last[a.p.id] || "").localeCompare(last[b.p.id] || "")) || label(a.p).localeCompare(label(b.p)))
     .map(({ p, r, b }) => ({
-      value: p.id, label: label(p), alt: `${p.name || ""} ${p.nameEn || ""}`, extra: r === 2 && p.id !== current, warn: b > 0,
+      value: p.id, label: label(p), alt: `${p.name || ""} ${p.nameEn || ""}`, extra: r === 2 && p.id !== current, warn: b > 0, sister: p.gender === "sister",
       meta: b ? taken.get(p.id).labels.join(", ") : r === 2 ? text.unmarked : !taken && busy[p.id] && p.id !== current ? [...busy[p.id]].map(busyLabel).join(", ")
         : r === 1 ? text.exempt : last[p.id] ? dateLabel(last[p.id]) : text.never,
     }));

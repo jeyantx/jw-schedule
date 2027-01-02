@@ -16,24 +16,26 @@ const keepTitle = (s) => String(s).replace(/^(Br|Sr)\. /, "$1.\u00a0");
 // A table cell that turns into its editor when clicked. `key` lets the shell put
 // keyboard focus back on the same cell after the screen re-renders.
 // `clash` says, in words under the name, why a flagged name needs a second look.
-export function cell({ key, label, text, sub, clash, canEdit, flag, editor }) {
+// With `onOpen` the cell is only chosen (`on`); the name is picked somewhere else.
+export function cell({ key, label, text, sub, clash, canEdit, flag, editor, on = false, onOpen = null }) {
   const show = [text ? el("span", { class: "ta" }, keepTitle(text)) : el("span", { class: "void" }, canEdit ? icon("plus", 14) : "—"),
-    sub ? el("span", { class: "sub ta" }, sub) : null, clash ? el("span", { class: `sub ta ${flag ? "clash" : ""}` }, clash) : null];
+    sub ? el("span", { class: "sub ta" }, sub) : null, clash ? el("span", { class: "sub ta clash" }, clash) : null];
   if (!canEdit) return el("div", { class: "ecell static" }, show);
   const host = el("div", { class: "ehost" });
-  const btn = el("button", { class: `ecell ${flag ? "flag" : ""}`, type: "button", title: flag || null, dataset: { fk: key },
-    "aria-label": `${label}: ${text || t("unassigned")}${clash ? ` (${clash})` : ""}`, onClick: () => open() }, show);
+  const btn = el("button", { class: `ecell ${flag ? "flag" : ""} ${on ? "on" : ""}`, type: "button", title: flag || null, "aria-current": on ? "true" : null, dataset: { fk: key },
+    "aria-label": `${label}: ${text || t("unassigned")}${clash ? ` (${clash})` : ""}`, onClick: () => (onOpen ? onOpen() : open()) }, show);
   const restore = () => host.replaceChildren(btn);
   const open = () => { S.focusKey = key; host.replaceChildren(editor(() => { restore(); })); };
   restore();
   return host;
 }
 
-export function personPicker({ role, date, current, gender = null, taken = null, allowFree = false, placeholder, onPick, onCancel, autofocus = true, freeOnBlur = false }) {
+export function personPicker({ role, date, current, gender = null, taken = null, names = getLang(), allowFree = false, placeholder, onPick, onCancel, autofocus = true, freeOnBlur = false }) {
   const lang = getLang();
   return combo({
-    options: pickOptions(role, { date, current, gender, taken, label: (p) => pubLabel(p, lang), busyLabel: t, dateLabel: (d) => shortDate(d, lang),
+    options: pickOptions(role, { date, current, gender, taken, label: (p) => (taken ? pubLabel(p, names).replace(/^(Br|Sr)\.\s*/, "") : pubLabel(p, lang)), busyLabel: t, dateLabel: (d) => shortDate(d, lang),
       text: { unmarked: t("notMarked"), exempt: t("exempt"), never: t("neverYet") } }),
+    heads: taken && { free: [lang === "ta" ? "நியமிக்கலாம்" : "Free", lang === "ta" ? "கடைசியாக" : "Last time"], busy: [lang === "ta" ? "இந்தக் கூட்டத்தில் பகுதி உள்ளவர்கள்" : "Busy at this meeting"] },
     value: current || null, placeholder: placeholder || t("assign"), allowFree, freeOnBlur, autofocus, onCancel,
     onSelect: (v) => { if (onCancel && v === current) return onCancel(); onPick(v); },
   });

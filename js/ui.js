@@ -261,7 +261,8 @@ export function menu(anchor, items) {
 
 /* ---- Searchable combobox (assignee picker) ----------------------------- */
 // options: [{value, label, meta, warn, alt, extra}]. `warn` colours the meta; `alt` is also searched (the name in
-// the other language); `extra` options only appear once the user types, or when
+// the other language); `heads` ({ free, busy } = [label, right]) parts the list by
+// `warn`, as long as nothing is typed; `extra` options only appear once the user types, or when
 // there is nothing else to offer. Emits onSelect(value|null). `allowFree`
 // lets the user type an arbitrary value (e.g. visiting speaker names).
 // The menu is appended to <body> with position:fixed while open, so no
@@ -271,7 +272,7 @@ export function menu(anchor, items) {
 // also taken on blur unless freeOnBlur:false (inline editors, where clicking
 // away must never turn a half-typed name into text). onCancel fires when the
 // field is left without choosing anything.
-export function combo({ options, value, placeholder = "", allowFree = false, freeOnBlur = true, autofocus = false, clearLabel, onSelect, onCancel }) {
+export function combo({ options, value, placeholder = "", allowFree = false, freeOnBlur = true, autofocus = false, clearLabel, heads, onSelect, onCancel }) {
   const input = el("input", { class: "input", placeholder, value: labelFor(value) || "", autocomplete: "off" });
   const menu = el("div", { class: "combo-menu", style: { display: "none" } });
   const wrap = el("div", { class: "combo" }, input);
@@ -286,6 +287,8 @@ export function combo({ options, value, placeholder = "", allowFree = false, fre
     menu.replaceChildren();
     if (value && !ql) menu.append(el("div", { class: "combo-opt clear", onmousedown: (e) => { e.preventDefault(); pick(null); } }, icon("x", 14), clearLabel || t("clear")));
     filtered.slice(0, 80).forEach((o, i) => {
+      const head = heads && !ql && (!i || !!o.warn !== !!filtered[i - 1].warn) && heads[o.warn ? "busy" : "free"];
+      if (head) menu.append(el("div", { class: "combo-head" }, el("span", {}, head[0]), el("span", {}, head[1] || "")));
       menu.append(el("div", { class: `combo-opt ${o.value === value ? "cur" : ""}`, dataset: { i }, onmousedown: (e) => { e.preventDefault(); pick(o.value); } },
         el("span", {}, o.label), o.meta ? el("span", { class: `g ${o.warn ? "warn" : ""}`, title: o.warn ? null : `${t("lastAssigned")} · ${t("count")}` }, o.meta) : null));
     });
